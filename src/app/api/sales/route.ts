@@ -86,7 +86,7 @@ const paymentComponentSchema = z.object({
   reference: z.string().trim().max(150).nullish(),
   senderName: z.string().trim().max(100).nullish(),
   tendered: z.number().finite().min(0).max(999_999_999).nullish(),
-  verified: z.boolean().default(true),
+  verified: z.boolean().optional(),
 });
 
 const checkoutSchema = z

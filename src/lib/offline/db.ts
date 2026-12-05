@@ -65,6 +65,7 @@ export interface OfflinePaymentComponent {
 export interface PendingSaleRecord {
   id: string; // idempotencyKey
   businessId: string;
+  cashierId?: string;
   createdAt: string;
   payload: {
     items: {
@@ -264,13 +265,14 @@ export async function enqueueOfflineSale(record: PendingSaleRecord): Promise<voi
   db.close();
 }
 
-export async function listPendingSales(businessId: string): Promise<PendingSaleRecord[]> {
+export async function listPendingSales(businessId: string, cashierId?: string): Promise<PendingSaleRecord[]> {
   const db = await openOfflineDb();
   const tx = db.transaction(STORE_SALES, "readonly");
   const idx = tx.objectStore(STORE_SALES).index("businessId");
   const res = (await txPromise(idx.getAll(businessId))) as PendingSaleRecord[];
   db.close();
-  return res.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const filtered = cashierId ? res.filter((r) => r.cashierId === cashierId) : res;
+  return filtered.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
 export async function updatePendingSale(id: string, patch: Partial<PendingSaleRecord>): Promise<void> {

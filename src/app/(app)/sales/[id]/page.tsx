@@ -108,12 +108,26 @@ export default function SaleDetailPage() {
     <div>
       <Link href="/sales" className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900"><ArrowLeft className="h-4 w-4" /> Back to sales</Link>
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <h1 className="tabular text-2xl font-semibold tracking-tight text-navy-900">{sale.receiptNumber}</h1>
           <Badge tone={tone(sale.status)}>{STATUS_LABELS[sale.status]}</Badge>
+          {sale.paymentStatus && sale.paymentStatus !== "paid" && (
+            <Badge tone="amber">
+              {sale.paymentStatus === "pending_verification" ? "Awaiting verification" : "Partially paid"}
+            </Badge>
+          )}
         </div>
         <ReceiptActions sale={sale} business={business} />
       </div>
+
+      {sale.priceVariance && (app.can("sales.view_all") || app.can("sales.refund")) && (
+        <div className="mb-5">
+          <Alert tone="warning">
+            <strong>Offline price variance detected:</strong> The original offline receipt price was preserved.
+            {sale.priceVarianceNote ? ` (${sale.priceVarianceNote})` : ""}
+          </Alert>
+        </div>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)]">
         <div className="rounded-2xl border border-slate-200 bg-slate-100 p-4">
@@ -141,6 +155,30 @@ export default function SaleDetailPage() {
                 <dt className="text-xs uppercase tracking-wide text-slate-500">Customer</dt>
                 <dd className="mt-0.5 font-medium text-slate-900">{sale.customer ? sale.customer.name : "Walk-in"}{sale.customer?.phone ? <span className="block text-xs font-normal text-slate-500">{sale.customer.phone}</span> : null}</dd>
               </div>
+              {sale.payments && sale.payments.length > 0 && (
+                <div className="sm:col-span-2">
+                  <dt className="text-xs uppercase tracking-wide text-slate-500 mb-1.5">Payment breakdown</dt>
+                  <dd>
+                    <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-slate-50/50">
+                      {sale.payments.map((p) => (
+                        <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
+                          <span className="font-medium capitalize text-slate-900">
+                            {PAYMENT_LABELS[p.method] ?? p.method}
+                            {p.provider && p.provider !== "Cash" ? ` (${p.provider})` : ""}
+                            {p.reference ? ` · Ref: ${p.reference}` : ""}
+                          </span>
+                          <span className="flex items-center gap-2">
+                            <span className="tabular font-semibold text-slate-900">{app.money(p.amount)}</span>
+                            <Badge tone={p.verified ? "emerald" : "amber"}>
+                              {p.verified ? "Verified" : "Unverified"}
+                            </Badge>
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </dd>
+                </div>
+              )}
             </dl>
           </Card>
 

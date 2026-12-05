@@ -209,14 +209,14 @@ export default function PosPage() {
     try {
       const [snap, queue] = await Promise.all([
         getCatalogSnapshot(app.business.id),
-        listPendingSales(app.business.id),
+        listPendingSales(app.business.id, app.user.id),
       ]);
       if (snap) setOfflineSnap(snap);
       setPendingSales(queue);
     } catch {
       /* IndexedDB unavailable */
     }
-  }, [app.business.id]);
+  }, [app.business.id, app.user.id]);
 
   const refreshCatalogCache = useCallback(async () => {
     if (!online) return;
@@ -262,7 +262,7 @@ export default function PosPage() {
       try {
         const [snap, queue] = await Promise.all([
           getCatalogSnapshot(app.business.id),
-          listPendingSales(app.business.id),
+          listPendingSales(app.business.id, app.user.id),
         ]);
         if (cancelled) return;
         if (snap) setOfflineSnap(snap);
@@ -667,6 +667,7 @@ export default function PosPage() {
       await enqueueOfflineSale({
         id: idempotencyKey,
         businessId: app.business.id,
+        cashierId: app.user.id,
         createdAt: new Date().toISOString(),
         payload: { ...payload, isOfflineSync: true, idempotencyKey },
         previewSale: offlineSale,
@@ -1632,18 +1633,20 @@ export default function PosPage() {
                     </p>
                     {item.lastError && <p className="mt-1 text-xs text-red-600">{item.lastError}</p>}
                   </div>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={async () => {
-                      await removePendingSale(item.id);
-                      await refreshOfflineState();
-                      toast.success("Removed pending offline sale");
-                    }}
-                    aria-label={`Discard ${item.previewSale.receiptNumber}`}
-                  >
-                    <Trash2 className="h-4 w-4 text-red-500" />
-                  </Button>
+                  {item.status === "failed" && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={async () => {
+                        await removePendingSale(item.id);
+                        await refreshOfflineState();
+                        toast.success("Removed failed offline sale");
+                      }}
+                      aria-label={`Discard ${item.previewSale.receiptNumber}`}
+                    >
+                      <Trash2 className="h-4 w-4 text-red-500" />
+                    </Button>
+                  )}
                 </li>
               ))}
             </ul>

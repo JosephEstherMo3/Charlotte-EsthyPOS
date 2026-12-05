@@ -241,7 +241,7 @@ export async function createSale(input: CheckoutInput) {
           compChangeCents = compTenderedCents - amountCents;
         }
       }
-      const verified = c.verified !== false;
+      const verified = c.verified ?? (c.method === "cash");
       if (!verified) hasUnverified = true;
       paidCents += amountCents;
       totalTenderedCents += compTenderedCents;

@@ -36,9 +36,10 @@ import {
 import { syncPendingSales } from "@/lib/offline/sync";
 
 export default function SyncMonitorPage() {
-  const { business, money } = useApp();
+  const { business, user, can, money } = useApp();
   const online = useOnline();
   const toast = useToast();
+  const scopeCashierId = can("sales.view_all") ? undefined : user.id;
 
   const [isSyncing, setIsSyncing] = useState(false);
   const [snap, setSnap] = useState<OfflineCatalogSnapshot | null>(null);
@@ -48,14 +49,14 @@ export default function SyncMonitorPage() {
     try {
       const [s, q] = await Promise.all([
         getCatalogSnapshot(business.id),
-        listPendingSales(business.id),
+        listPendingSales(business.id, scopeCashierId),
       ]);
       setSnap(s);
       setQueue(q);
     } catch {
       /* IndexedDB unavailable */
     }
-  }, [business.id]);
+  }, [business.id, scopeCashierId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -63,7 +64,7 @@ export default function SyncMonitorPage() {
       try {
         const [s, q] = await Promise.all([
           getCatalogSnapshot(business.id),
-          listPendingSales(business.id),
+          listPendingSales(business.id, scopeCashierId),
         ]);
         if (cancelled) return;
         setSnap(s);
@@ -75,7 +76,7 @@ export default function SyncMonitorPage() {
     return () => {
       cancelled = true;
     };
-  }, [business.id]);
+  }, [business.id, scopeCashierId]);
 
   async function triggerManualSync() {
     if (!online) {
@@ -198,18 +199,20 @@ export default function SyncMonitorPage() {
                         <p className="mt-1 text-xs font-medium text-red-600">{item.lastError}</p>
                       )}
                     </div>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={async () => {
-                        await removePendingSale(item.id);
-                        await loadLocal();
-                        toast.success("Removed transaction from local queue");
-                      }}
-                      aria-label={`Discard ${item.previewSale.receiptNumber}`}
-                    >
-                      <Trash2 className="h-4 w-4 text-red-500" />
-                    </Button>
+                    {item.status === "failed" && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={async () => {
+                          await removePendingSale(item.id);
+                          await loadLocal();
+                          toast.success("Removed failed transaction from local queue");
+                        }}
+                        aria-label={`Discard ${item.previewSale.receiptNumber}`}
+                      >
+                        <Trash2 className="h-4 w-4 text-red-500" />
+                      </Button>
+                    )}
                   </li>
                 ))}
               </ul>

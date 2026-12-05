@@ -47,7 +47,13 @@ if (!rawDatabaseUrl) {
 }
 
 // Strip ?sslmode=... so pg does not force rejectUnauthorized: true on remote poolers
-const databaseUrl = rawDatabaseUrl.replace(/[?&]sslmode=[^&]+/, "");
+let databaseUrl = rawDatabaseUrl.replace(/[?&]sslmode=[^&]+/, "");
+
+// On Vercel serverless, Supabase's session pooler (:5432, max 15 clients) is easily exhausted
+// across concurrent lambdas; switch pooler.supabase.com:5432 to transaction mode (:6543).
+if (process.env.VERCEL && /pooler\.supabase\.com:5432\b/.test(databaseUrl)) {
+  databaseUrl = databaseUrl.replace(/pooler\.supabase\.com:5432\b/, "pooler.supabase.com:6543");
+}
 
 const globalForDb = globalThis as typeof globalThis & {
   __arenaNextJsPostgresqlPool?: Pool;
@@ -65,11 +71,13 @@ export const pool =
   globalForDb.__arenaNextJsPostgresqlPool ??
   new Pool({
     connectionString: databaseUrl,
+    max: process.env.VERCEL ? 2 : 5,
+    idleTimeoutMillis: 10_000,
+    connectionTimeoutMillis: 15_000,
+    allowExitOnIdle: true,
     ssl: isRemote ? { rejectUnauthorized: false } : undefined,
   });
 
-if (process.env.NODE_ENV !== "production") {
-  globalForDb.__arenaNextJsPostgresqlPool = pool;
-}
+globalForDb.__arenaNextJsPostgresqlPool = pool;
 
 export const db = drizzle(pool, { schema });

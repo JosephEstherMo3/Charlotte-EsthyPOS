@@ -51,7 +51,7 @@ async function run() {
   console.log(`✅ Secure activation token generated.`);
   console.log(`   Activation URL: ${activationLink}`);
 
-  console.log("\n=== 4. TESTING EMAILJS INVITATION DELIVERY ===");
+  console.log("\n=== 4. TESTING GMAIL SMTP INVITATION DELIVERY ===");
   const emailConfig = resetEmailConfiguration();
   if (emailConfig) {
     console.log(`   Email Provider: ${emailConfig.provider}`);
@@ -64,9 +64,9 @@ async function run() {
       "cashier"
     );
     if (emailResult.ok) {
-      console.log(`✅ EmailJS delivered invitation successfully!`);
+      console.log(`✅ Email delivered invitation successfully!`);
     } else {
-      console.log(`⚠️ EmailJS response: ${emailResult.error}`);
+      console.log(`⚠️ Email delivery response: ${emailResult.error}`);
     }
   } else {
     console.log(`⚠️ No email provider configured in .env`);

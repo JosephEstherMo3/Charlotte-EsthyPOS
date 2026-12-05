@@ -18,6 +18,7 @@ import {
   ScanBarcode,
 } from "lucide-react";
 import { useApp } from "@/components/app-context";
+import { ProductIntelligencePanel } from "@/components/product-intelligence-panel";
 import {
   Badge,
   Button,
@@ -31,7 +32,7 @@ import {
 } from "@/components/ui";
 import { apiFetch, useApi } from "@/lib/client";
 
-type IntelligenceTab = "ask" | "predict" | "watch" | "brief" | "action";
+type IntelligenceTab = "ask" | "products" | "predict" | "watch" | "brief" | "action";
 
 interface IntelligenceOverview {
   today: string;
@@ -81,9 +82,10 @@ export default function IntelligencePage() {
     setAsking(true);
 
     try {
+      const history = chatLog.slice(-10).map((m) => ({ sender: m.sender, text: m.text }));
       const res = await apiFetch<{ answer: string }>("/api/intelligence", {
         method: "POST",
-        body: { question: q },
+        body: { question: q, history },
       });
       setChatLog((prev) => [
         ...prev,
@@ -123,6 +125,7 @@ export default function IntelligencePage() {
         <nav className="flex space-x-4 overflow-x-auto pb-1" aria-label="Intelligence sections">
           {[
             { id: "ask", label: "Ask Esthy", icon: Bot },
+            { id: "products", label: "Product Intelligence", icon: Sparkles },
             { id: "predict", label: "Esthy Predict", icon: TrendingUp },
             { id: "watch", label: "Esthy Watch", icon: ShieldCheck },
             { id: "brief", label: "Daily Brief", icon: Calendar },
@@ -197,16 +200,22 @@ export default function IntelligencePage() {
                 e.preventDefault();
                 void handleSend();
               }}
-              className="border-t border-slate-200 p-3 bg-white flex gap-2"
+              className="border-t border-slate-200 p-3 bg-white flex items-end gap-2"
             >
-              <input
-                type="text"
+              <textarea
+                rows={2}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Ask about sales, top products, stock alerts, or unknown barcodes..."
-                className="flex-1 rounded-xl border border-slate-300 px-3.5 py-2 text-sm placeholder:text-slate-400 focus:border-indigo-600 focus:outline-none focus:ring-1 focus:ring-indigo-600"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    void handleSend();
+                  }
+                }}
+                placeholder="Ask about sales, stock alerts, or paste long product instructions (Shift+Enter for newline)..."
+                className="flex-1 resize-none rounded-xl border border-slate-300 px-3.5 py-2 text-sm placeholder:text-slate-400 focus:border-indigo-600 focus:outline-none focus:ring-1 focus:ring-indigo-600"
               />
-              <Button type="submit" variant="primary" disabled={!query.trim() || asking} loading={asking}>
+              <Button type="submit" variant="primary" className="h-10" disabled={!query.trim() || asking} loading={asking}>
                 <Send className="h-4 w-4 mr-1.5" />
                 Ask
               </Button>
@@ -247,6 +256,9 @@ export default function IntelligencePage() {
           </div>
         </div>
       )}
+
+      {/* TAB 2: ESTHY AI PRODUCT INTELLIGENCE */}
+      {activeTab === "products" && <ProductIntelligencePanel />}
 
       {/* TAB 2: ESTHY PREDICT */}
       {activeTab === "predict" && (

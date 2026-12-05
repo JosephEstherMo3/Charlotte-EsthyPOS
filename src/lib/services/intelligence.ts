@@ -110,15 +110,34 @@ export async function getIntelligenceOverview(
   };
 }
 
+export interface ChatTurn {
+  sender: "user" | "esthy";
+  text: string;
+}
+
 export async function answerBusinessQuestion(
   businessId: string,
   tz: string,
   defaultLowStockThreshold: number,
   currency: string,
   question: string,
+  history: ChatTurn[] = [],
 ): Promise<string> {
   const data = await getIntelligenceOverview(businessId, tz, defaultLowStockThreshold);
-  const q = question.toLowerCase();
+  // Combine recent user context for multi-turn follow-ups while keeping full current message intact
+  const recentUserContext = history
+    .filter((m) => m.sender === "user")
+    .slice(-3)
+    .map((m) => m.text)
+    .join(" ");
+  const q = `${question} ${question.length < 40 ? recentUserContext : ""}`.toLowerCase();
+
+  if (
+    (q.includes("generate") || q.includes("create") || q.includes("import")) &&
+    (q.includes("product") || q.includes("item") || q.includes("supermarket") || q.includes("catalog"))
+  ) {
+    return `You can generate or import products directly in Esthy AI Product Intelligence (open the "Product Intelligence" tab in Esthy Intelligence). Enter instructions like "${question.slice(0, 120)}${question.length > 120 ? "..." : ""}" or upload CSV, XLSX, PDF, DOCX, TXT, JSON, or ZIP files with images — nothing is saved to your database until you review and approve.`;
+  }
 
   if (q.includes("unknown") || q.includes("barcode") || q.includes("scan")) {
     if (data.unknownBarcodes.length === 0) {

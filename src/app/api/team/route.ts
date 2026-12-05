@@ -170,7 +170,7 @@ export const POST = route({ permission: "team.manage" }, async ({ req, auth }) =
     emailSent = res.ok;
     emailError = res.error;
   } else {
-    emailError = "No email provider (EmailJS/Resend) configured in environment.";
+    emailError = "Gmail SMTP is not configured on this server (missing GMAIL_USER or GMAIL_APP_PASSWORD).";
   }
 
   const loginLink = `${emailConfig?.origin || origin}/login?email=${encodeURIComponent(normalizedEmail)}`;

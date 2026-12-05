@@ -37,7 +37,7 @@ const registerSchema = z.object({
 
 /**
  * Registration creates the account and business.
- * When email delivery (EmailJS or Resend) is configured, a single-use verification
+ * When email delivery (Gmail SMTP) is configured, a single-use verification
  * token is emailed to the user before they can log in.
  */
 async function register(req: NextRequest) {
@@ -88,8 +88,8 @@ async function register(req: NextRequest) {
   if (emailConfig) {
     const token = await createEmailVerification(userId);
     const sent = await sendVerificationEmail(emailConfig, input.email, token, input.fullName, input.businessName);
-    if (!sent) {
-      console.error("[register] Email delivery provider failed to send verification email to:", input.email);
+    if (!sent.ok) {
+      console.error("[register] Email delivery provider failed to send verification email:", sent.error);
     }
     return Response.json(
       { ok: true, verificationRequired: true, email: input.email },
@@ -157,7 +157,7 @@ async function forgot(req: NextRequest) {
       tokenHash: hashToken(token),
       expiresAt: new Date(Date.now() + 60 * 60 * 1000),
     }).returning({ id: passwordResets.id });
-    if (!(await sendResetEmail(config, u.email, token))) {
+    if (!(await sendResetEmail(config, u.email, token)).ok) {
       await db.delete(passwordResets).where(eq(passwordResets.id, resetRequest.id));
       // Never put links/tokens into a log. The response is intentionally identical
       // for unknown accounts and provider errors to prevent account enumeration.

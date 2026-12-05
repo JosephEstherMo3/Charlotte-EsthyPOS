@@ -74,9 +74,10 @@ export function FloatingAIAssistant() {
     }
 
     try {
+      const history = messages.slice(-10).map((m) => ({ sender: m.sender, text: m.text }));
       const res = await apiFetch<{ answer: string }>("/api/intelligence", {
         method: "POST",
-        body: { question: q },
+        body: { question: q, history },
       });
       setMessages((prev) => [
         ...prev,
@@ -225,16 +226,22 @@ export function FloatingAIAssistant() {
                   e.preventDefault();
                   handleSend();
                 }}
-                className="border-t border-slate-200 bg-white p-3 flex gap-2"
+                className="border-t border-slate-200 bg-white p-3 flex items-end gap-2"
               >
-                <input
-                  type="text"
+                <textarea
+                  rows={2}
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
-                  placeholder="Ask Esthy anything about your retail data..."
-                  className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-600 focus:outline-none focus:ring-1 focus:ring-indigo-600"
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      handleSend();
+                    }
+                  }}
+                  placeholder="Ask Esthy anything (long prompts supported; Shift+Enter for newline)..."
+                  className="flex-1 resize-none rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-600 focus:outline-none focus:ring-1 focus:ring-indigo-600"
                 />
-                <Button type="submit" variant="primary" size="sm" className="rounded-xl px-3" disabled={!input.trim()}>
+                <Button type="submit" variant="primary" size="sm" className="rounded-xl px-3 h-10" disabled={!input.trim()}>
                   <Send className="h-3.5 w-3.5" />
                 </Button>
               </form>

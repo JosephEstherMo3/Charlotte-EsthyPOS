@@ -38,13 +38,15 @@ describe("role permissions", () => {
 
 describe("role-based navigation", () => {
   const labels = (r: "owner" | "manager" | "cashier") => navForRole(r).map((n) => n.href);
-  it("owner sees all 8 sections", () => expect(labels("owner")).toHaveLength(8));
-  it("cashier sees only sale-related sections plus settings", () => {
-    expect(labels("cashier")).toEqual(["/dashboard", "/pos", "/sales", "/products", "/customers", "/settings"]);
+  it("owner sees all 10 sections", () => expect(labels("owner")).toHaveLength(10));
+  it("cashier sees sale-related sections, sync and settings", () => {
+    expect(labels("cashier")).toEqual(["/dashboard", "/pos", "/sales", "/products", "/customers", "/sync", "/settings"]);
   });
-  it("manager sees reports and team", () => {
+  it("manager sees reports, team, intelligence, and sync", () => {
     expect(labels("manager")).toContain("/reports");
     expect(labels("manager")).toContain("/team");
+    expect(labels("manager")).toContain("/intelligence");
+    expect(labels("manager")).toContain("/sync");
   });
 });
 

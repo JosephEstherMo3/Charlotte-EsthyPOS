@@ -1,7 +1,7 @@
 import { and, asc, eq, ilike, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { categories, inventoryMovements, productCreationRequests, products } from "@/db/schema";
+import { categories, inventoryMovements, productAliases, productCreationRequests, products } from "@/db/schema";
 import { parseQuery, readJson, route } from "@/lib/api";
 import { audit } from "@/lib/audit";
 import { can } from "@/lib/permissions";
@@ -31,7 +31,14 @@ export const GET = route({ permission: "products.view" }, async ({ url, auth }) 
   if (q.stockStatus === "out") conds.push(sql`${products.stockQty} <= 0`);
   if (q.q) {
     const like = `%${q.q}%`;
-    conds.push(or(ilike(products.name, like), ilike(products.sku, like), ilike(products.barcode, like))!);
+    conds.push(
+      or(
+        ilike(products.name, like),
+        ilike(products.sku, like),
+        ilike(products.barcode, like),
+        sql`exists (select 1 from ${productAliases} pa where pa.product_id = ${products.id} and pa.business_id = ${biz} and pa.alias_name ilike ${like})`,
+      )!,
+    );
   }
 
   const rows = await db

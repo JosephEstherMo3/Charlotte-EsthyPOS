@@ -7,6 +7,7 @@ import {
   inventoryMovements,
   payments,
   products,
+  productVariants,
   refundItems,
   refunds,
   saleItems,
@@ -18,17 +19,36 @@ import { HttpError } from "@/lib/errors";
 import { calculateTotals, fromCents, MoneyError, toCents, type DiscountType } from "@/lib/money";
 import { formatReceiptNumber, type BusinessInfo, type SaleDetail } from "@/lib/receipt";
 
+export interface PaymentComponentInput {
+  method: "cash" | "transfer" | "card";
+  amount: number;
+  provider?: string | null;
+  reference?: string | null;
+  senderName?: string | null;
+  tendered?: number | null;
+  verified?: boolean;
+}
+
 export interface CheckoutInput {
   businessId: string;
   cashierId: string;
-  items: { productId: string; quantity: number }[];
+  items: {
+    productId: string;
+    variantId?: string | null;
+    unitCount?: number;
+    offlineUnitPrice?: number | null;
+    quantity: number;
+  }[];
   discountType: DiscountType;
   discountValue: number;
-  paymentMethod: "cash" | "transfer" | "card";
+  paymentMethod?: "cash" | "transfer" | "card";
   paymentProvider?: string | null;
   paymentReference?: string | null;
   senderName?: string | null;
   amountTendered?: number | null;
+  payments?: PaymentComponentInput[];
+  allowPartial?: boolean;
+  isOfflineSync?: boolean;
   customerId?: string | null;
   note?: string | null;
   idempotencyKey: string;
@@ -60,17 +80,61 @@ export async function createSale(input: CheckoutInput) {
       .limit(1);
     if (dup) return { saleId: dup.id, receiptNumber: dup.receiptNumber, duplicate: true };
 
-    const qtyById = new Map<string, number>();
-    for (const it of input.items) qtyById.set(it.productId, (qtyById.get(it.productId) ?? 0) + it.quantity);
-    if (qtyById.size === 0) throw new HttpError(422, "The cart is empty");
-    const ids = [...qtyById.keys()].sort();
+    const lineMap = new Map<
+      string,
+      { productId: string; variantId: string | null; unitCount: number; offlineUnitPrice: number | null; quantity: number }
+    >();
+    for (const it of input.items) {
+      const variantId = it.variantId ?? null;
+      const unitCount = Math.max(1, it.unitCount ?? 1);
+      const key = `${it.productId}:${variantId ?? ""}:${unitCount}`;
+      const existing = lineMap.get(key);
+      if (existing) existing.quantity += it.quantity;
+      else {
+        lineMap.set(key, {
+          productId: it.productId,
+          variantId,
+          unitCount,
+          offlineUnitPrice: it.offlineUnitPrice ?? null,
+          quantity: it.quantity,
+        });
+      }
+    }
+    if (lineMap.size === 0) throw new HttpError(422, "The cart is empty");
+
+    const lines = [...lineMap.values()].sort((a, b) =>
+      `${a.productId}:${a.variantId ?? ""}:${a.unitCount}`.localeCompare(`${b.productId}:${b.variantId ?? ""}:${b.unitCount}`),
+    );
+    const prodIds = [...new Set(lines.map((l) => l.productId))].sort();
+    const variantIds = [...new Set(lines.map((l) => l.variantId).filter((v): v is string => !!v))].sort();
 
     const prods = await tx
       .select()
       .from(products)
-      .where(and(eq(products.businessId, businessId), inArray(products.id, ids), eq(products.isActive, true)));
-    if (prods.length !== ids.length) throw new HttpError(422, "One or more products are no longer available");
+      .where(and(eq(products.businessId, businessId), inArray(products.id, prodIds), eq(products.isActive, true)));
+    if (prods.length !== prodIds.length) throw new HttpError(422, "One or more products are no longer available");
     const byId = new Map(prods.map((p) => [p.id, p]));
+
+    const variantById = new Map<string, typeof productVariants.$inferSelect>();
+    if (variantIds.length > 0) {
+      const vars = await tx
+        .select()
+        .from(productVariants)
+        .where(
+          and(
+            eq(productVariants.businessId, businessId),
+            inArray(productVariants.id, variantIds),
+            eq(productVariants.isActive, true),
+          ),
+        );
+      if (vars.length !== variantIds.length) throw new HttpError(422, "One or more product variants are no longer available");
+      for (const v of vars) variantById.set(v.id, v);
+      for (const l of lines) {
+        if (l.variantId && variantById.get(l.variantId)?.productId !== l.productId) {
+          throw new HttpError(422, "Variant does not belong to the selected product");
+        }
+      }
+    }
 
     if (input.customerId) {
       const [c] = await tx
@@ -80,10 +144,54 @@ export async function createSale(input: CheckoutInput) {
       if (!c) throw new HttpError(422, "Customer not found");
     }
 
+    const varianceNotes: string[] = [];
+    const resolvedLines = lines.map((l) => {
+      const p = byId.get(l.productId)!;
+      const v = l.variantId ? variantById.get(l.variantId)! : null;
+      const baseServerPriceCents = toCents(v ? v.price : p.price);
+      const serverPriceCents = !v && l.unitCount > 1 ? baseServerPriceCents * l.unitCount : baseServerPriceCents;
+      const serverUnitPrice = fromCents(serverPriceCents);
+      const baseCostCents = toCents(v ? v.costPrice : p.costPrice);
+      const unitCost = fromCents(!v && l.unitCount > 1 ? baseCostCents * l.unitCount : baseCostCents);
+
+      let effectiveUnitPrice = serverUnitPrice;
+      let offlinePriceStr: string | null = null;
+      if (input.isOfflineSync && l.offlineUnitPrice !== null && l.offlineUnitPrice !== undefined) {
+        const offlineCents = toCents(l.offlineUnitPrice);
+        offlinePriceStr = fromCents(offlineCents);
+        if (offlineCents !== serverPriceCents) {
+          varianceNotes.push(`${v ? `${p.name} — ${v.name}` : p.name}: offline ${offlinePriceStr} vs server ${serverUnitPrice}`);
+        }
+        // Preserve the original offline receipt price so the customer is never silently recharged
+        effectiveUnitPrice = offlinePriceStr;
+      }
+
+      const displayName = v
+        ? `${p.name} — ${v.name}`
+        : l.unitCount > 1
+          ? `${p.name} (Carton ×${l.unitCount})`
+          : p.name;
+
+      return {
+        productId: l.productId,
+        variantId: l.variantId,
+        unitCount: v ? 1 : l.unitCount,
+        quantity: l.quantity,
+        stockDeductQty: v ? l.quantity : l.quantity * l.unitCount,
+        name: displayName,
+        sku: v?.sku ?? p.sku,
+        unitPrice: effectiveUnitPrice,
+        offlineUnitPrice: offlinePriceStr,
+        unitCost,
+      };
+    });
+    const priceVariance = varianceNotes.length > 0;
+    const priceVarianceNote = priceVariance ? varianceNotes.join("; ") : null;
+
     let totals;
     try {
       totals = calculateTotals({
-        lines: ids.map((id) => ({ unitPriceCents: toCents(byId.get(id)!.price), quantity: qtyById.get(id)! })),
+        lines: resolvedLines.map((l) => ({ unitPriceCents: toCents(l.unitPrice), quantity: l.quantity })),
         discountType: input.discountType,
         discountValue: input.discountValue,
         taxRatePercent: Number(settings.taxRate),
@@ -95,43 +203,121 @@ export async function createSale(input: CheckoutInput) {
     }
     if (totals.totalCents <= 0) throw new HttpError(422, "The sale total must be greater than zero");
 
-    let tenderedCents = totals.totalCents;
-    let changeCents = 0;
-    if (input.paymentMethod === "cash") {
-      if (input.amountTendered === null || input.amountTendered === undefined) {
-        throw new HttpError(422, "Enter the cash amount received");
-      }
-      tenderedCents = toCents(input.amountTendered);
-      if (tenderedCents < totals.totalCents) throw new HttpError(422, "Cash received is less than the total due");
-      changeCents = tenderedCents - totals.totalCents;
-    }
+    const rawComponents: PaymentComponentInput[] =
+      input.payments && input.payments.length > 0
+        ? input.payments
+        : [
+            {
+              method: input.paymentMethod ?? "cash",
+              amount: Number(fromCents(totals.totalCents)),
+              provider: input.paymentProvider,
+              reference: input.paymentReference,
+              senderName: input.senderName,
+              tendered: input.amountTendered,
+              verified: true,
+            },
+          ];
 
-    // Atomic, conditional stock deduction (sorted ids → consistent lock order).
+    let paidCents = 0;
+    let totalTenderedCents = 0;
+    let changeCents = 0;
+    let hasUnverified = false;
+    const normalizedPayments = rawComponents.map((c) => {
+      const amountCents = toCents(c.amount);
+      if (amountCents <= 0) throw new HttpError(422, "Payment amount must be greater than zero");
+      let compTenderedCents = amountCents;
+      let compChangeCents = 0;
+      if (c.method === "cash") {
+        if (rawComponents.length === 1 && input.payments === undefined) {
+          if (c.tendered === null || c.tendered === undefined) {
+            throw new HttpError(422, "Enter the cash amount received");
+          }
+          compTenderedCents = toCents(c.tendered);
+          if (compTenderedCents < amountCents) throw new HttpError(422, "Cash received is less than the total due");
+          compChangeCents = compTenderedCents - amountCents;
+        } else if (c.tendered !== null && c.tendered !== undefined) {
+          compTenderedCents = toCents(c.tendered);
+          if (compTenderedCents < amountCents) throw new HttpError(422, "Cash received is less than the cash payment amount");
+          compChangeCents = compTenderedCents - amountCents;
+        }
+      }
+      const verified = c.verified !== false;
+      if (!verified) hasUnverified = true;
+      paidCents += amountCents;
+      totalTenderedCents += compTenderedCents;
+      changeCents += compChangeCents;
+      return {
+        method: c.method,
+        provider: c.provider?.trim() || null,
+        reference: c.reference?.trim() || null,
+        senderName: c.senderName?.trim() || null,
+        amount: fromCents(amountCents),
+        tendered: fromCents(compTenderedCents),
+        changeDue: fromCents(compChangeCents),
+        verified,
+      };
+    });
+
+    if (!input.allowPartial && paidCents < totals.totalCents) {
+      throw new HttpError(422, "Total payment is less than the amount due");
+    }
+    const paymentStatus =
+      paidCents < totals.totalCents
+        ? "partial"
+        : hasUnverified
+          ? "pending_verification"
+          : "paid";
+    const primaryPayment = normalizedPayments[0];
+
+    // Atomic, conditional stock deduction (sorted lines → consistent lock order).
     const movementRows: (typeof inventoryMovements.$inferInsert)[] = [];
-    for (const id of ids) {
-      const qty = qtyById.get(id)!;
-      const p = byId.get(id)!;
-      const [updated] = await tx
-        .update(products)
-        .set({ stockQty: sql`${products.stockQty} - ${qty}`, updatedAt: new Date() })
-        .where(
-          and(
-            eq(products.id, id),
-            eq(products.businessId, businessId),
-            settings.allowNegativeStock ? undefined : gte(products.stockQty, qty),
-          ),
-        )
-        .returning({ stockQty: products.stockQty });
-      if (!updated) throw new HttpError(409, `Not enough stock for "${p.name}"`);
-      movementRows.push({
-        businessId,
-        productId: id,
-        type: "sale",
-        quantityChange: -qty,
-        balanceAfter: updated.stockQty,
-        reason: "Sale",
-        userId: cashierId,
-      });
+    for (const l of resolvedLines) {
+      if (l.variantId) {
+        const [updated] = await tx
+          .update(productVariants)
+          .set({ stockQty: sql`${productVariants.stockQty} - ${l.quantity}`, updatedAt: new Date() })
+          .where(
+            and(
+              eq(productVariants.id, l.variantId),
+              eq(productVariants.businessId, businessId),
+              settings.allowNegativeStock ? undefined : gte(productVariants.stockQty, l.quantity),
+            ),
+          )
+          .returning({ stockQty: productVariants.stockQty });
+        if (!updated) throw new HttpError(409, `Not enough stock for "${l.name}"`);
+        movementRows.push({
+          businessId,
+          productId: l.productId,
+          type: "sale",
+          quantityChange: -l.quantity,
+          balanceAfter: updated.stockQty,
+          reason: `Sale (${l.name})`,
+          userId: cashierId,
+        });
+      } else {
+        const deduct = l.stockDeductQty;
+        const [updated] = await tx
+          .update(products)
+          .set({ stockQty: sql`${products.stockQty} - ${deduct}`, updatedAt: new Date() })
+          .where(
+            and(
+              eq(products.id, l.productId),
+              eq(products.businessId, businessId),
+              settings.allowNegativeStock ? undefined : gte(products.stockQty, deduct),
+            ),
+          )
+          .returning({ stockQty: products.stockQty });
+        if (!updated) throw new HttpError(409, `Not enough stock for "${l.name}"`);
+        movementRows.push({
+          businessId,
+          productId: l.productId,
+          type: "sale",
+          quantityChange: -deduct,
+          balanceAfter: updated.stockQty,
+          reason: l.unitCount > 1 ? `Sale (${l.name})` : "Sale",
+          userId: cashierId,
+        });
+      }
     }
 
     const seq = Number(settings.nextReceiptNumber);
@@ -159,45 +345,50 @@ export async function createSale(input: CheckoutInput) {
         taxInclusive: settings.taxInclusive,
         taxAmount: fromCents(totals.taxCents),
         total: fromCents(totals.totalCents),
-        amountPaid: fromCents(tenderedCents),
+        amountPaid: fromCents(totalTenderedCents),
         changeDue: fromCents(changeCents),
-        paymentMethod: input.paymentMethod,
-        paymentProvider: input.paymentProvider?.trim() || null,
-        paymentReference: input.paymentReference?.trim() || null,
-        senderName: input.senderName?.trim() || null,
+        paymentMethod: primaryPayment.method,
+        paymentProvider: normalizedPayments.length > 1 ? `Split (${normalizedPayments.length})` : primaryPayment.provider,
+        paymentReference: primaryPayment.reference,
+        senderName: primaryPayment.senderName,
+        paymentStatus,
+        priceVariance,
+        priceVarianceNote,
         note: input.note?.trim() || null,
         idempotencyKey: input.idempotencyKey,
       })
       .returning({ id: sales.id });
 
     await tx.insert(saleItems).values(
-      ids.map((id) => {
-        const p = byId.get(id)!;
-        const qty = qtyById.get(id)!;
-        return {
-          saleId: sale.id,
-          businessId,
-          productId: id,
-          name: p.name,
-          sku: p.sku,
-          quantity: qty,
-          unitPrice: p.price,
-          unitCost: p.costPrice,
-          lineTotal: fromCents(toCents(p.price) * qty),
-        };
-      }),
+      resolvedLines.map((l) => ({
+        saleId: sale.id,
+        businessId,
+        productId: l.productId,
+        variantId: l.variantId,
+        name: l.name,
+        sku: l.sku,
+        quantity: l.quantity,
+        unitCount: l.unitCount,
+        unitPrice: l.unitPrice,
+        offlineUnitPrice: l.offlineUnitPrice,
+        unitCost: l.unitCost,
+        lineTotal: fromCents(toCents(l.unitPrice) * l.quantity),
+      })),
     );
-    await tx.insert(payments).values({
-      businessId,
-      saleId: sale.id,
-      method: input.paymentMethod,
-      provider: input.paymentProvider?.trim() || null,
-      reference: input.paymentReference?.trim() || null,
-      senderName: input.senderName?.trim() || null,
-      amount: fromCents(totals.totalCents),
-      tendered: fromCents(tenderedCents),
-      changeDue: fromCents(changeCents),
-    });
+    await tx.insert(payments).values(
+      normalizedPayments.map((p) => ({
+        businessId,
+        saleId: sale.id,
+        method: p.method,
+        provider: p.provider,
+        reference: p.reference,
+        senderName: p.senderName,
+        amount: p.amount,
+        tendered: p.tendered,
+        changeDue: p.changeDue,
+        verified: p.verified,
+      })),
+    );
     await tx.insert(inventoryMovements).values(movementRows.map((m) => ({ ...m, saleId: sale.id })));
     await audit(tx, {
       businessId,
@@ -205,8 +396,25 @@ export async function createSale(input: CheckoutInput) {
       action: "sale.created",
       entityType: "sale",
       entityId: sale.id,
-      metadata: { receiptNumber, total: fromCents(totals.totalCents), method: input.paymentMethod },
+      metadata: {
+        receiptNumber,
+        total: fromCents(totals.totalCents),
+        method: primaryPayment.method,
+        paymentCount: normalizedPayments.length,
+        paymentStatus,
+        priceVariance,
+      },
     });
+    if (priceVariance) {
+      await audit(tx, {
+        businessId,
+        userId: cashierId,
+        action: "sale.price_variance",
+        entityType: "sale",
+        entityId: sale.id,
+        metadata: { receiptNumber, note: priceVarianceNote },
+      });
+    }
 
     return { saleId: sale.id, receiptNumber, duplicate: false };
   });
@@ -311,22 +519,43 @@ export async function refundSale(input: RefundInput) {
         .set({ refundedQuantity: sql`${saleItems.refundedQuantity} + ${qty}` })
         .where(eq(saleItems.id, itemId));
       if (input.restock && it.productId) {
-        const [p] = await tx
-          .update(products)
-          .set({ stockQty: sql`${products.stockQty} + ${qty}`, updatedAt: new Date() })
-          .where(and(eq(products.id, it.productId), eq(products.businessId, businessId)))
-          .returning({ stockQty: products.stockQty });
-        if (p) {
-          await tx.insert(inventoryMovements).values({
-            businessId,
-            productId: it.productId,
-            type: "refund",
-            quantityChange: qty,
-            balanceAfter: p.stockQty,
-            reason: `${kind === "void" ? "Cancelled" : "Refunded"} sale ${sale.receiptNumber}`,
-            saleId,
-            userId,
-          });
+        if (it.variantId) {
+          const [v] = await tx
+            .update(productVariants)
+            .set({ stockQty: sql`${productVariants.stockQty} + ${qty}`, updatedAt: new Date() })
+            .where(and(eq(productVariants.id, it.variantId), eq(productVariants.businessId, businessId)))
+            .returning({ stockQty: productVariants.stockQty });
+          if (v) {
+            await tx.insert(inventoryMovements).values({
+              businessId,
+              productId: it.productId,
+              type: "refund",
+              quantityChange: qty,
+              balanceAfter: v.stockQty,
+              reason: `${kind === "void" ? "Cancelled" : "Refunded"} sale ${sale.receiptNumber} (${it.name})`,
+              saleId,
+              userId,
+            });
+          }
+        } else {
+          const restockUnits = qty * (it.unitCount ?? 1);
+          const [p] = await tx
+            .update(products)
+            .set({ stockQty: sql`${products.stockQty} + ${restockUnits}`, updatedAt: new Date() })
+            .where(and(eq(products.id, it.productId), eq(products.businessId, businessId)))
+            .returning({ stockQty: products.stockQty });
+          if (p) {
+            await tx.insert(inventoryMovements).values({
+              businessId,
+              productId: it.productId,
+              type: "refund",
+              quantityChange: restockUnits,
+              balanceAfter: p.stockQty,
+              reason: `${kind === "void" ? "Cancelled" : "Refunded"} sale ${sale.receiptNumber}`,
+              saleId,
+              userId,
+            });
+          }
         }
       }
     }
@@ -392,8 +621,9 @@ export async function getSaleDetail(
     .limit(1);
   if (!row) return null;
   const s = row.sale;
-  const [items, refundRows, customer] = await Promise.all([
+  const [items, paymentRows, refundRows, customer] = await Promise.all([
     db.select().from(saleItems).where(eq(saleItems.saleId, s.id)).orderBy(saleItems.name),
+    db.select().from(payments).where(and(eq(payments.saleId, s.id), eq(payments.businessId, businessId))).orderBy(payments.createdAt),
     db
       .select({ r: refunds, name: users.fullName })
       .from(refunds)
@@ -427,6 +657,20 @@ export async function getSaleDetail(
     paymentProvider: s.paymentProvider,
     paymentReference: s.paymentReference,
     senderName: s.senderName,
+    paymentStatus: s.paymentStatus,
+    priceVariance: s.priceVariance,
+    priceVarianceNote: s.priceVarianceNote,
+    payments: paymentRows.map((p) => ({
+      id: p.id,
+      method: p.method,
+      provider: p.provider,
+      reference: p.reference,
+      senderName: p.senderName,
+      amount: p.amount,
+      tendered: p.tendered,
+      changeDue: p.changeDue,
+      verified: p.verified,
+    })),
     refundedAmount: s.refundedAmount,
     note: s.note,
     cashierName: row.cashierName,
@@ -434,9 +678,11 @@ export async function getSaleDetail(
     items: items.map((i) => ({
       id: i.id,
       productId: i.productId,
+      variantId: i.variantId,
       name: i.name,
       sku: i.sku,
       quantity: i.quantity,
+      unitCount: i.unitCount,
       unitPrice: i.unitPrice,
       lineTotal: i.lineTotal,
       refundedQuantity: i.refundedQuantity,

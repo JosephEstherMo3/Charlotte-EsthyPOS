@@ -20,12 +20,26 @@ export interface BusinessInfo {
 export interface SaleItemDetail {
   id: string;
   productId: string | null;
+  variantId?: string | null;
   name: string;
   sku: string | null;
   quantity: number;
+  unitCount?: number;
   unitPrice: string;
   lineTotal: string;
   refundedQuantity: number;
+}
+
+export interface PaymentDetail {
+  id: string;
+  method: "cash" | "transfer" | "card";
+  provider: string | null;
+  reference: string | null;
+  senderName: string | null;
+  amount: string;
+  tendered: string;
+  changeDue: string;
+  verified: boolean;
 }
 
 export interface RefundDetail {
@@ -58,6 +72,10 @@ export interface SaleDetail {
   paymentProvider?: string | null;
   paymentReference?: string | null;
   senderName?: string | null;
+  paymentStatus?: string;
+  priceVariance?: boolean;
+  priceVarianceNote?: string | null;
+  payments?: PaymentDetail[];
   refundedAmount: string;
   note: string | null;
   cashierName: string | null;

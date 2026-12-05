@@ -43,6 +43,17 @@ export const movementTypeEnum = pgEnum("movement_type", [
   "refund",
 ]);
 export const refundKindEnum = pgEnum("refund_kind", ["refund", "void"]);
+export const barcodeTypeEnum = pgEnum("barcode_type", [
+  "manufacturer",
+  "shop_generated",
+  "replacement",
+  "carton",
+]);
+export const scanStatusEnum = pgEnum("scan_status", [
+  "verified",
+  "suggested",
+  "unknown",
+]);
 
 const money = (name: string) => numeric(name, { precision: 12, scale: 2 }).notNull().default("0");
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -252,6 +263,102 @@ export const productCreationRequests = pgTable(
   (t) => [uniqueIndex("product_creation_requests_business_key_uq").on(t.businessId, t.requestKey)],
 );
 
+export const productVariants = pgTable(
+  "product_variants",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    businessId: uuid("business_id")
+      .notNull()
+      .references(() => businesses.id, { onDelete: "cascade" }),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    sku: text("sku"),
+    price: money("price"),
+    costPrice: money("cost_price"),
+    stockQty: integer("stock_qty").notNull().default(0),
+    unitConversionFactor: integer("unit_conversion_factor").notNull().default(1),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("variants_business_product_idx").on(t.businessId, t.productId),
+    uniqueIndex("variants_business_sku_uq").on(t.businessId, t.sku),
+    check("variants_price_nonneg", sql`${t.price} >= 0`),
+    check("variants_cost_nonneg", sql`${t.costPrice} >= 0`),
+    check("variants_factor_positive", sql`${t.unitConversionFactor} > 0`),
+  ],
+);
+
+export const productBarcodes = pgTable(
+  "product_barcodes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    businessId: uuid("business_id")
+      .notNull()
+      .references(() => businesses.id, { onDelete: "cascade" }),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "cascade" }),
+    variantId: uuid("variant_id").references(() => productVariants.id, { onDelete: "cascade" }),
+    barcode: text("barcode").notNull(),
+    type: barcodeTypeEnum("type").notNull().default("manufacturer"),
+    isPrimary: boolean("is_primary").notNull().default(false),
+    unitCount: integer("unit_count").notNull().default(1),
+    notes: text("notes"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("product_barcodes_business_barcode_uq").on(t.businessId, t.barcode),
+    index("product_barcodes_business_product_idx").on(t.businessId, t.productId),
+    index("product_barcodes_business_variant_idx").on(t.businessId, t.variantId),
+    check("product_barcodes_unit_count_positive", sql`${t.unitCount} > 0`),
+  ],
+);
+
+export const productAliases = pgTable(
+  "product_aliases",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    businessId: uuid("business_id")
+      .notNull()
+      .references(() => businesses.id, { onDelete: "cascade" }),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "cascade" }),
+    aliasName: text("alias_name").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("product_aliases_business_product_alias_uq").on(t.businessId, t.productId, t.aliasName),
+    index("product_aliases_business_alias_idx").on(t.businessId, t.aliasName),
+  ],
+);
+
+export const barcodeScanHistory = pgTable(
+  "barcode_scan_history",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    businessId: uuid("business_id")
+      .notNull()
+      .references(() => businesses.id, { onDelete: "cascade" }),
+    barcode: text("barcode").notNull(),
+    matchedProductId: uuid("matched_product_id").references(() => products.id, { onDelete: "set null" }),
+    matchedVariantId: uuid("matched_variant_id").references(() => productVariants.id, { onDelete: "set null" }),
+    status: scanStatusEnum("status").notNull().default("verified"),
+    scannedBy: uuid("scanned_by").references(() => users.id, { onDelete: "set null" }),
+    terminalId: text("terminal_id"),
+    rawInput: text("raw_input"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("barcode_scans_business_created_idx").on(t.businessId, t.createdAt),
+    index("barcode_scans_business_barcode_idx").on(t.businessId, t.barcode),
+  ],
+);
+
 export const customers = pgTable(
   "customers",
   {
@@ -299,6 +406,9 @@ export const sales = pgTable(
     paymentProvider: text("payment_provider"),
     paymentReference: text("payment_reference"),
     senderName: text("sender_name"),
+    paymentStatus: text("payment_status").notNull().default("paid"),
+    priceVariance: boolean("price_variance").notNull().default(false),
+    priceVarianceNote: text("price_variance_note"),
     refundedAmount: money("refunded_amount"),
     note: text("note"),
     idempotencyKey: text("idempotency_key").notNull(),
@@ -325,10 +435,13 @@ export const saleItems = pgTable(
       .notNull()
       .references(() => businesses.id, { onDelete: "cascade" }),
     productId: uuid("product_id").references(() => products.id, { onDelete: "set null" }),
+    variantId: uuid("variant_id").references(() => productVariants.id, { onDelete: "set null" }),
     name: text("name").notNull(),
     sku: text("sku"),
     quantity: integer("quantity").notNull(),
+    unitCount: integer("unit_count").notNull().default(1),
     unitPrice: money("unit_price"),
+    offlineUnitPrice: numeric("offline_unit_price", { precision: 12, scale: 2 }),
     unitCost: money("unit_cost"),
     lineTotal: money("line_total"),
     refundedQuantity: integer("refunded_quantity").notNull().default(0),
@@ -358,6 +471,7 @@ export const payments = pgTable(
     amount: money("amount"),
     tendered: money("tendered"),
     changeDue: money("change_due"),
+    verified: boolean("verified").notNull().default(true),
     createdAt: createdAt(),
   },
   (t) => [index("payments_sale_idx").on(t.saleId), index("payments_business_idx").on(t.businessId, t.createdAt)],
@@ -444,3 +558,7 @@ export const auditEvents = pgTable(
 
 export type Settings = typeof businessSettings.$inferSelect;
 export type Product = typeof products.$inferSelect;
+export type ProductVariant = typeof productVariants.$inferSelect;
+export type ProductBarcode = typeof productBarcodes.$inferSelect;
+export type ProductAlias = typeof productAliases.$inferSelect;
+export type BarcodeScanHistory = typeof barcodeScanHistory.$inferSelect;

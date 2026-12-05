@@ -79,27 +79,48 @@ export const GET = route({ permission: "sales.view_own" }, async ({ url, auth })
   };
 });
 
-const checkoutSchema = z.object({
-  items: z
-    .array(
-      z.object({
-        productId: uuidField,
-        quantity: z.number("Invalid quantity").int("Quantity must be a whole number").min(1).max(100_000),
-      }),
-    )
-    .min(1, "The cart is empty")
-    .max(200, "Too many items in one sale"),
-  discountType: z.enum(["none", "percent", "fixed"]).default("none"),
-  discountValue: z.number().finite().min(0, "Discount cannot be negative").max(999_999_999).default(0),
-  paymentMethod: z.enum(["cash", "transfer", "card"]),
-  paymentProvider: z.string().trim().max(100).nullish(),
-  paymentReference: z.string().trim().max(150).nullish(),
+const paymentComponentSchema = z.object({
+  method: z.enum(["cash", "transfer", "card"]),
+  amount: z.number().finite().positive("Payment amount must be greater than zero").max(999_999_999),
+  provider: z.string().trim().max(100).nullish(),
+  reference: z.string().trim().max(150).nullish(),
   senderName: z.string().trim().max(100).nullish(),
-  amountTendered: z.number().finite().min(0).max(999_999_999).nullish(),
-  customerId: uuidField.nullish(),
-  note: z.string().trim().max(300).nullish(),
-  idempotencyKey: z.string().min(16, "Missing request id").max(80),
+  tendered: z.number().finite().min(0).max(999_999_999).nullish(),
+  verified: z.boolean().default(true),
 });
+
+const checkoutSchema = z
+  .object({
+    items: z
+      .array(
+        z.object({
+          productId: uuidField,
+          variantId: uuidField.nullish(),
+          unitCount: z.number().int().min(1).max(100_000).default(1),
+          offlineUnitPrice: z.number().finite().min(0).max(999_999_999).nullish(),
+          quantity: z.number("Invalid quantity").int("Quantity must be a whole number").min(1).max(100_000),
+        }),
+      )
+      .min(1, "The cart is empty")
+      .max(200, "Too many items in one sale"),
+    discountType: z.enum(["none", "percent", "fixed"]).default("none"),
+    discountValue: z.number().finite().min(0, "Discount cannot be negative").max(999_999_999).default(0),
+    paymentMethod: z.enum(["cash", "transfer", "card"]).optional(),
+    paymentProvider: z.string().trim().max(100).nullish(),
+    paymentReference: z.string().trim().max(150).nullish(),
+    senderName: z.string().trim().max(100).nullish(),
+    amountTendered: z.number().finite().min(0).max(999_999_999).nullish(),
+    payments: z.array(paymentComponentSchema).min(1).max(10).optional(),
+    allowPartial: z.boolean().default(false),
+    isOfflineSync: z.boolean().default(false),
+    customerId: uuidField.nullish(),
+    note: z.string().trim().max(300).nullish(),
+    idempotencyKey: z.string().min(16, "Missing request id").max(80),
+  })
+  .refine((d) => Boolean(d.payments?.length || d.paymentMethod), {
+    message: "Provide a payment method or payment components",
+    path: ["paymentMethod"],
+  });
 
 export const POST = route({ permission: "pos.sell" }, async ({ req, auth }) => {
   const input = await readJson(req, checkoutSchema);

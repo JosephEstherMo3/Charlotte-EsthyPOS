@@ -23,6 +23,8 @@ export const PERMISSIONS = [
   "team.manage",
   "settings.manage",
   "audit.view",
+  "ai.view",
+  "sync.view",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -33,6 +35,7 @@ const cashier: Permission[] = [
   "sales.view_own",
   "products.view",
   "customers.view",
+  "sync.view",
 ];
 
 const manager: Permission[] = [
@@ -46,6 +49,7 @@ const manager: Permission[] = [
   "data.export",
   "team.view",
   "audit.view",
+  "ai.view",
 ];
 
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
@@ -58,8 +62,8 @@ export const ROLE_LABELS: Record<Role, string> = { owner: "Owner", manager: "Man
 
 export const ROLE_DESCRIPTIONS: Record<Role, string> = {
   owner: "Full access; only owners can add or change team members and customer records.",
-  manager: "Runs products, stock, refunds, reports and exports; views team and customers without editing them.",
-  cashier: "Makes sales, views products and customers, and sees only their own sales.",
+  manager: "Runs products, stock, refunds, reports, sync and AI insights; views team and customers without editing them.",
+  cashier: "Makes sales, views products, sync status, and sees only their own sales.",
 };
 
 export const PERMISSION_LABELS: Record<Permission, string> = {
@@ -81,6 +85,8 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   "team.manage": "Manage team members",
   "settings.manage": "Change business settings",
   "audit.view": "View activity log",
+  "ai.view": "View AI intelligence and forecasts",
+  "sync.view": "View sync monitor and offline status",
 };
 
 export function can(role: Role | null | undefined, permission: Permission): boolean {
@@ -95,7 +101,7 @@ export function canAny(role: Role | null | undefined, permissions: Permission[])
 export interface NavItem {
   href: string;
   label: string;
-  icon: "dashboard" | "pos" | "receipts" | "products" | "customers" | "reports" | "team" | "settings";
+  icon: "dashboard" | "pos" | "receipts" | "products" | "customers" | "reports" | "intelligence" | "sync" | "team" | "settings";
   permission?: Permission;
 }
 
@@ -103,9 +109,11 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/dashboard", label: "Dashboard", icon: "dashboard", permission: "dashboard.view" },
   { href: "/pos", label: "New Sale", icon: "pos", permission: "pos.sell" },
   { href: "/sales", label: "Receipts & Sales", icon: "receipts", permission: "sales.view_own" },
-  { href: "/products", label: "Products & Inventory", icon: "products", permission: "products.view" },
+  { href: "/products", label: "Products & Stock", icon: "products", permission: "products.view" },
   { href: "/customers", label: "Customers", icon: "customers", permission: "customers.view" },
   { href: "/reports", label: "Reports & Analytics", icon: "reports", permission: "reports.view" },
+  { href: "/intelligence", label: "AI Intelligence", icon: "intelligence", permission: "ai.view" },
+  { href: "/sync", label: "Sync Monitor", icon: "sync", permission: "sync.view" },
   { href: "/team", label: "Team & Permissions", icon: "team", permission: "team.view" },
   { href: "/settings", label: "Settings", icon: "settings" },
 ];

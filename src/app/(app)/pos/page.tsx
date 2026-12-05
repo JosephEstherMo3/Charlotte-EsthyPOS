@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Banknote,
   CheckCircle2,
@@ -10,6 +10,7 @@ import {
   Gift,
   Laptop,
   LayoutGrid,
+  RefreshCw,
   ScanBarcode,
   Shirt,
   Sparkles,
@@ -22,13 +23,31 @@ import {
   ShoppingCart,
   Trash2,
   UserPlus,
+  Wifi,
+  WifiOff,
   X,
 } from "lucide-react";
 import { useApp } from "@/components/app-context";
+import { BarcodeScanner } from "@/components/BarcodeScanner";
 import { ReceiptActions, ReceiptView } from "@/components/receipt";
 import { Alert, Badge, Button, cn, EmptyState, ErrorState, Input, Modal, PageHeader, PageLoader, Select, TextField, useToast } from "@/components/ui";
 import { ApiError, apiFetch, uid, useApi, useOnline } from "@/lib/client";
 import { calculateTotals, fromCents, toCents, type DiscountType, type Totals } from "@/lib/money";
+import {
+  decrementOfflineStock,
+  enqueueOfflineSale,
+  getCatalogSnapshot,
+  getValidOfflineSession,
+  grantOfflineSession,
+  listPendingSales,
+  lookupOfflineBarcode,
+  removePendingSale,
+  saveCatalogSnapshot,
+  type OfflineCatalogSnapshot,
+  type OfflinePaymentComponent,
+  type PendingSaleRecord,
+} from "@/lib/offline/db";
+import { syncPendingSales } from "@/lib/offline/sync";
 import type { BusinessInfo, SaleDetail } from "@/lib/receipt";
 
 interface P {
@@ -49,6 +68,8 @@ interface ProductsRes {
 }
 interface CartLine {
   productId: string;
+  variantId?: string;
+  unitCount?: number;
   name: string;
   sku: string | null;
   price: number;
@@ -59,6 +80,21 @@ interface SaleRes {
   sale: SaleDetail;
   business: BusinessInfo;
   duplicate: boolean;
+}
+interface BarcodeLookupRes {
+  barcodeId: string | null;
+  code: string;
+  type: string;
+  unitCount: number;
+  product: { id: string; name: string; sku: string | null; price: string; stockQty: number };
+  variant: {
+    id: string;
+    name: string;
+    sku: string | null;
+    price: string;
+    stockQty: number;
+    unitConversionFactor: number;
+  } | null;
 }
 type Method = "cash" | "transfer" | "card";
 type Calc = { t: Totals; error?: undefined } | { t?: undefined; error: string };
@@ -148,22 +184,126 @@ export default function PosPage() {
   const [newCust, setNewCust] = useState({ name: "", phone: "" });
   const [custBusy, setCustBusy] = useState(false);
   const [custErr, setCustErr] = useState("");
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [scanBusy, setScanBusy] = useState(false);
+  const [offlineSnap, setOfflineSnap] = useState<OfflineCatalogSnapshot | null>(null);
+  const [pendingSales, setPendingSales] = useState<PendingSaleRecord[]>([]);
+  const [syncing, setSyncing] = useState(false);
+  const [pendingModalOpen, setPendingModalOpen] = useState(false);
+  const [splitMode, setSplitMode] = useState(false);
+  const [splitPayments, setSplitPayments] = useState<OfflinePaymentComponent[]>([]);
+  const [splitAmount, setSplitAmount] = useState("");
 
   const submittingRef = useRef(false);
   const keyRef = useRef<{ key: string; sig: string }>({ key: "", sig: "" });
   const searchRef = useRef<HTMLInputElement>(null);
 
+  const refreshOfflineState = useCallback(async () => {
+    try {
+      const [snap, queue] = await Promise.all([
+        getCatalogSnapshot(app.business.id),
+        listPendingSales(app.business.id),
+      ]);
+      if (snap) setOfflineSnap(snap);
+      setPendingSales(queue);
+    } catch {
+      /* IndexedDB unavailable */
+    }
+  }, [app.business.id]);
+
+  const refreshCatalogCache = useCallback(async () => {
+    if (!online) return;
+    try {
+      const snap = await apiFetch<OfflineCatalogSnapshot>("/api/sync/catalog");
+      await saveCatalogSnapshot(snap);
+      await grantOfflineSession({
+        businessId: app.business.id,
+        userId: app.user.id,
+        role: app.role,
+      });
+      setOfflineSnap(snap);
+    } catch {
+      /* ignore background cache failure */
+    }
+  }, [online, app.business.id, app.user.id, app.role]);
+
+  const runSync = useCallback(async () => {
+    if (!online || syncing) return;
+    setSyncing(true);
+    try {
+      const res = await syncPendingSales(app.business.id);
+      await refreshOfflineState();
+      if (res.synced > 0) {
+        products.reload();
+        void refreshCatalogCache();
+        toast.success(`Synced ${res.synced} offline sale${res.synced === 1 ? "" : "s"}`);
+      }
+      if (res.failed > 0) {
+        toast.error(`${res.failed} offline sale${res.failed === 1 ? "" : "s"} need attention`);
+      }
+    } finally {
+      setSyncing(false);
+    }
+  }, [online, syncing, app.business.id, refreshOfflineState, products, refreshCatalogCache, toast]);
+
+  useEffect(() => {
+    if (typeof window !== "undefined" && "serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const [snap, queue] = await Promise.all([
+          getCatalogSnapshot(app.business.id),
+          listPendingSales(app.business.id),
+        ]);
+        if (cancelled) return;
+        if (snap) setOfflineSnap(snap);
+        setPendingSales(queue);
+      } catch {
+        /* IndexedDB unavailable */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [app.business.id]);
+
+  useEffect(() => {
+    if (!online) return;
+    let cancelled = false;
+    void (async () => {
+      await refreshCatalogCache();
+      if (!cancelled) await runSync();
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [online]);
+
   const allowNeg = settings.allowNegativeStock;
-  const list = useMemo(() => products.data?.products ?? [], [products.data]);
+  const list = useMemo(() => products.data?.products ?? offlineSnap?.products ?? [], [products.data, offlineSnap]);
+  const aliasesList = useMemo(() => offlineSnap?.aliases ?? [], [offlineSnap]);
+  const categoriesList = useMemo(() => products.data?.categories ?? offlineSnap?.categories ?? [], [products.data, offlineSnap]);
+  const customersList = useMemo(() => customers.data?.customers ?? offlineSnap?.customers ?? [], [customers.data, offlineSnap]);
+  const resolvedBusiness = businessInfo.data?.business ?? offlineSnap?.business ?? null;
 
   const filtered = useMemo(() => {
     const s = search.trim().toLowerCase();
-    return list.filter(
-      (p) =>
-        (!category || p.categoryId === category) &&
-        (!s || p.name.toLowerCase().includes(s) || (p.sku ?? "").toLowerCase().includes(s) || (p.barcode ?? "").toLowerCase().includes(s)),
-    );
-  }, [list, search, category]);
+    return list.filter((p) => {
+      if (category && p.categoryId !== category) return false;
+      if (!s) return true;
+      if (
+        p.name.toLowerCase().includes(s) ||
+        (p.sku ?? "").toLowerCase().includes(s) ||
+        (p.barcode ?? "").toLowerCase().includes(s)
+      ) {
+        return true;
+      }
+      return aliasesList.some((a) => a.productId === p.id && a.aliasName.toLowerCase().includes(s));
+    });
+  }, [list, aliasesList, search, category]);
 
   const calc: Calc = useMemo(() => {
     try {
@@ -185,52 +325,176 @@ export default function PosPage() {
   const tenderedCents = tendered === "" ? null : toCents(tendered);
   const changeCents = tenderedCents !== null ? tenderedCents - totalCents : 0;
   const itemCount = cart.reduce((s, l) => s + l.qty, 0);
+  const splitPaidCents = splitPayments.reduce((s, p) => s + toCents(p.amount), 0);
+  const splitRemainingCents = Math.max(0, totalCents - splitPaidCents);
   const cashOk = method !== "cash" || (tenderedCents !== null && tenderedCents >= totalCents);
   const transferOk = method !== "transfer" || transferVerified;
   const cardOk = method !== "card" || cardVerified;
-  const canCharge = cart.length > 0 && !!calc.t && totalCents > 0 && cashOk && transferOk && cardOk && online;
+  const splitOk = splitPayments.length > 0 && splitPaidCents >= totalCents;
+  const canCharge = cart.length > 0 && !!calc.t && totalCents > 0 && (splitMode ? splitOk : cashOk && transferOk && cardOk);
 
-  function add(p: P) {
-    const existing = cart.find((l) => l.productId === p.id);
+  function addSplitComponent() {
+    const amt = Number(splitAmount);
+    if (!Number.isFinite(amt) || amt <= 0) {
+      toast.error("Enter a valid payment amount");
+      return;
+    }
+    if (method === "transfer" && !transferVerified) {
+      toast.error("Confirm transfer alert before adding transfer payment");
+      return;
+    }
+    if (method === "card" && !cardVerified) {
+      toast.error("Confirm card approval before adding card payment");
+      return;
+    }
+    setSplitPayments((prev) => [
+      ...prev,
+      {
+        method,
+        amount: Math.round(amt * 100) / 100,
+        provider: method === "transfer" ? transferChannel : method === "card" ? cardChannel : "Cash",
+        reference: method === "transfer" ? (transferRef.trim() || null) : method === "card" ? (cardRef.trim() || null) : null,
+        senderName: method === "transfer" ? (senderName.trim() || null) : null,
+        verified: method === "cash" ? true : method === "transfer" ? transferVerified : cardVerified,
+      },
+    ]);
+    setSplitAmount("");
+  }
+
+  function addLine(item: { productId: string; variantId?: string; unitCount?: number; name: string; sku: string | null; price: number; stock: number }) {
+    const uc = Math.max(1, item.unitCount ?? 1);
+    const match = (l: CartLine) =>
+      l.productId === item.productId &&
+      (l.variantId ?? null) === (item.variantId ?? null) &&
+      (l.unitCount ?? 1) === uc;
+    const existing = cart.find(match);
     const next = (existing?.qty ?? 0) + 1;
-    if (!allowNeg && next > p.stockQty) {
-      toast.error(p.stockQty <= 0 ? `"${p.name}" is out of stock` : `Only ${p.stockQty} of "${p.name}" in stock`);
+    const neededStock = item.variantId ? next : next * uc;
+    if (!allowNeg && neededStock > item.stock) {
+      toast.error(item.stock <= 0 ? `"${item.name}" is out of stock` : `Only ${item.stock} unit(s) of "${item.name}" in stock`);
       return;
     }
     setCart((prev) =>
       existing
-        ? prev.map((l) => (l.productId === p.id ? { ...l, qty: next } : l))
-        : [...prev, { productId: p.id, name: p.name, sku: p.sku, price: Number(p.price), qty: 1, stock: p.stockQty }],
+        ? prev.map((l) => (match(l) ? { ...l, qty: next } : l))
+        : [...prev, { ...item, unitCount: uc, qty: 1 }],
     );
   }
 
-  function setQty(productId: string, qty: number) {
-    const line = cart.find((l) => l.productId === productId);
-    if (!line) return;
-    if (!Number.isFinite(qty) || qty <= 0) return setCart((prev) => prev.filter((l) => l.productId !== productId));
-    if (!allowNeg && qty > line.stock) {
-      toast.error(`Only ${line.stock} of "${line.name}" in stock`);
-      qty = line.stock;
-    }
-    setCart((prev) => prev.map((l) => (l.productId === productId ? { ...l, qty: Math.floor(qty) } : l)));
+  function add(p: P) {
+    addLine({
+      productId: p.id,
+      unitCount: 1,
+      name: p.name,
+      sku: p.sku,
+      price: Number(p.price),
+      stock: p.stockQty,
+    });
   }
 
-  function onSearchKey(e: React.KeyboardEvent<HTMLInputElement>) {
+  function setQty(productId: string, qty: number, variantId?: string, unitCount = 1) {
+    const match = (l: CartLine) =>
+      l.productId === productId &&
+      (l.variantId ?? null) === (variantId ?? null) &&
+      (l.unitCount ?? 1) === unitCount;
+    const line = cart.find(match);
+    if (!line) return;
+    if (!Number.isFinite(qty) || qty <= 0) return setCart((prev) => prev.filter((l) => !match(l)));
+    const maxPacks = line.variantId ? line.stock : Math.floor(line.stock / Math.max(1, line.unitCount ?? 1));
+    if (!allowNeg && qty > maxPacks) {
+      toast.error(`Only ${maxPacks} available for "${line.name}"`);
+      qty = Math.max(1, maxPacks);
+    }
+    setCart((prev) => prev.map((l) => (match(l) ? { ...l, qty: Math.floor(qty) } : l)));
+  }
+
+  async function lookupBarcode(code: string) {
+    const trimmed = code.trim();
+    if (!trimmed || scanBusy) return;
+    setScanBusy(true);
+    const applyFound = (
+      prod: { id: string; name: string; sku: string | null; price: string; stockQty: number },
+      variant: { id: string; name: string; sku: string | null; price: string; stockQty: number } | null,
+      unitCount: number,
+      suffix = "",
+    ) => {
+      const uc = variant ? 1 : Math.max(1, unitCount || 1);
+      const basePrice = Number(variant?.price ?? prod.price);
+      const price = variant ? basePrice : basePrice * uc;
+      const name = variant
+        ? `${prod.name} — ${variant.name}`
+        : uc > 1
+          ? `${prod.name} (Carton ×${uc})`
+          : prod.name;
+      addLine({
+        productId: prod.id,
+        variantId: variant?.id,
+        unitCount: uc,
+        name,
+        sku: variant?.sku ?? prod.sku,
+        price,
+        stock: variant?.stockQty ?? prod.stockQty,
+      });
+      setSearch("");
+      setScannerOpen(false);
+      toast.success(`Added ${name}${suffix}`);
+    };
+    try {
+      if (online) {
+        const res = await apiFetch<BarcodeLookupRes>(`/api/barcodes?code=${encodeURIComponent(trimmed)}`);
+        applyFound(res.product, res.variant, res.unitCount);
+        return;
+      }
+      const off = await lookupOfflineBarcode(app.business.id, trimmed);
+      if (!off) {
+        toast.error(`Unknown barcode "${trimmed}" in offline cache — search manually`);
+        setSearch(trimmed);
+        return;
+      }
+      applyFound(off.product, off.variant, off.unitCount, " (offline)");
+    } catch (e) {
+      const err = e as ApiError;
+      if (!err.status) {
+        const off = await lookupOfflineBarcode(app.business.id, trimmed);
+        if (off) {
+          applyFound(off.product, off.variant, off.unitCount, " (offline)");
+          return;
+        }
+      }
+      if (err.status === 404) {
+        toast.error(`Unknown barcode "${trimmed}" — search manually to select product`);
+        setSearch(trimmed);
+      } else {
+        toast.error(err.message || "Barcode lookup failed");
+      }
+    } finally {
+      setScanBusy(false);
+    }
+  }
+
+  async function onSearchKey(e: React.KeyboardEvent<HTMLInputElement>) {
     if (e.key !== "Enter") return;
     e.preventDefault();
-    const s = search.trim().toLowerCase();
-    if (!s) return;
+    const raw = search.trim();
+    if (!raw) return;
+    const s = raw.toLowerCase();
     const exact = list.find((p) => (p.sku ?? "").toLowerCase() === s || (p.barcode ?? "").toLowerCase() === s);
-    const pick = exact ?? (filtered.length === 1 ? filtered[0] : undefined);
-    if (pick) {
-      add(pick);
+    if (exact) {
+      add(exact);
       setSearch("");
-    } else if (filtered.length === 0) toast.error(`No product matches "${search.trim()}"`);
+      return;
+    }
+    if (filtered.length === 1) {
+      add(filtered[0]);
+      setSearch("");
+      return;
+    }
+    await lookupBarcode(raw);
   }
 
   const previewSale: SaleDetail | null = useMemo(() => {
     if (!calc.t) return null;
-    const cust = customers.data?.customers.find((c) => c.id === customerId);
+    const cust = customersList.find((c) => c.id === customerId);
     return {
       id: "preview",
       receiptNumber: "Assigned on save",
@@ -258,7 +522,7 @@ export default function PosPage() {
       items: cart.map((l) => ({ id: l.productId, productId: l.productId, name: l.name, sku: l.sku, quantity: l.qty, unitPrice: l.price.toFixed(2), lineTotal: fromCents(toCents(l.price) * l.qty), refundedQuantity: 0 })),
       refunds: [],
     };
-  }, [calc, cart, customerId, customers.data, discountType, discountValue, method, settings, tenderedCents, app.user.fullName, transferChannel, transferRef, senderName, cardChannel, cardRef]);
+  }, [calc, cart, customerId, customersList, discountType, discountValue, method, settings, tenderedCents, app.user.fullName, transferChannel, transferRef, senderName, cardChannel, cardRef]);
 
   async function submit() {
     if (submittingRef.current || !canCharge) return; // blocks double-clicks / duplicate submissions
@@ -270,20 +534,90 @@ export default function PosPage() {
     const sender = method === "transfer" ? (senderName.trim() || null) : null;
 
     const payload = {
-      items: cart.map((l) => ({ productId: l.productId, quantity: l.qty })),
+      items: cart.map((l) => ({
+        productId: l.productId,
+        variantId: l.variantId ?? null,
+        unitCount: l.unitCount ?? 1,
+        offlineUnitPrice: l.price,
+        quantity: l.qty,
+      })),
       discountType,
       discountValue: discountType === "none" ? 0 : Number(discountValue) || 0,
-      paymentMethod: method,
-      paymentProvider: provider,
+      paymentMethod: splitMode && splitPayments.length > 0 ? splitPayments[0].method : method,
+      paymentProvider: splitMode ? `Split (${splitPayments.length})` : provider,
       paymentReference: ref,
       senderName: sender,
-      amountTendered: method === "cash" ? Number(tendered) : null,
+      amountTendered: !splitMode && method === "cash" ? Number(tendered) : null,
+      payments: splitMode ? splitPayments : undefined,
       customerId: customerId || null,
     };
     // Same payload → same idempotency key, so a retry after a network failure can never create a second sale.
     const sig = JSON.stringify(payload);
     if (keyRef.current.sig !== sig || !keyRef.current.key) keyRef.current = { key: uid(), sig };
+
+    const completeOffline = async () => {
+      if (!previewSale) {
+        throw new Error("Unable to prepare offline receipt.");
+      }
+      const validGrant = await getValidOfflineSession(app.business.id, app.user.id);
+      if (!validGrant) {
+        throw new Error("Offline shift session expired or not granted — reconnect to sign in again.");
+      }
+      const idempotencyKey = keyRef.current.key;
+      const offlineReceiptNo = `OFF-${idempotencyKey.slice(0, 6).toUpperCase()}`;
+      const offlineSale: SaleDetail = { ...previewSale, receiptNumber: offlineReceiptNo };
+      const biz: BusinessInfo = resolvedBusiness ?? {
+        name: app.business.name,
+        receiptName: app.business.name,
+        address: null,
+        phone: null,
+        email: null,
+        logoUrl: null,
+        footer: "Saved offline — pending sync",
+        receiptWidth: settings.receiptWidth,
+        currency: settings.currency,
+        locale: settings.locale,
+        timezone: settings.timezone,
+        taxName: settings.taxName,
+      };
+      await enqueueOfflineSale({
+        id: idempotencyKey,
+        businessId: app.business.id,
+        createdAt: new Date().toISOString(),
+        payload: { ...payload, isOfflineSync: true, idempotencyKey },
+        previewSale: offlineSale,
+        status: "pending",
+        attempts: 0,
+        lastError: null,
+      });
+      await decrementOfflineStock(app.business.id, payload.items);
+      await refreshOfflineState();
+
+      setCompleted({ sale: offlineSale, business: biz, duplicate: false });
+      setConfirmOpen(false);
+      setCartOpen(false);
+      setCart([]);
+      setSplitMode(false);
+      setSplitPayments([]);
+      setSplitAmount("");
+      setDiscountType("none");
+      setDiscountValue("");
+      setTendered("");
+      setCustomerId("");
+      setTransferRef("");
+      setSenderName("");
+      setTransferVerified(false);
+      setCardRef("");
+      setCardVerified(false);
+      keyRef.current = { key: "", sig: "" };
+      toast.success(`Sale ${offlineReceiptNo} saved offline — will sync automatically when online`);
+    };
+
     try {
+      if (!online) {
+        await completeOffline();
+        return;
+      }
       const res = await apiFetch<SaleRes>("/api/sales", { method: "POST", body: { ...payload, idempotencyKey: keyRef.current.key } });
       // Only clear the cart after the sale is saved.
       setCompleted(res);
@@ -301,12 +635,25 @@ export default function PosPage() {
       setCardVerified(false);
       keyRef.current = { key: "", sig: "" };
       products.reload();
+      void refreshCatalogCache();
       toast.success(res.duplicate ? "This sale was already recorded." : `Sale ${res.sale.receiptNumber} completed`);
     } catch (e) {
-      const msg = (e as ApiError).message;
+      const err = e as ApiError;
+      if (!err.status) {
+        try {
+          await completeOffline();
+          return;
+        } catch (offErr) {
+          const msg = (offErr as Error).message;
+          setSubmitError(msg);
+          toast.error(msg);
+          return;
+        }
+      }
+      const msg = err.message;
       setSubmitError(msg);
       toast.error(msg);
-      if ((e as ApiError).status === 409 || (e as ApiError).status === 422) products.reload();
+      if (err.status === 409 || err.status === 422) products.reload();
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
@@ -369,8 +716,11 @@ export default function PosPage() {
         </div>
         ) : (
           <ul className="divide-y divide-slate-100">
-            {cart.map((l) => (
-              <li key={l.productId} className="px-4 py-3">
+            {cart.map((l) => {
+              const uc = l.unitCount ?? 1;
+              const lineKey = `${l.productId}:${l.variantId ?? ""}:${uc}`;
+              return (
+              <li key={lineKey} className="px-4 py-3">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium text-slate-900">{l.name}</p>
@@ -380,26 +730,27 @@ export default function PosPage() {
                 </div>
                 <div className="mt-2 flex items-center justify-between">
                   <div className="inline-flex items-center rounded-lg border border-slate-300">
-                    <button type="button" aria-label={`Decrease ${l.name}`} onClick={() => setQty(l.productId, l.qty - 1)} className="flex h-9 w-9 items-center justify-center text-slate-700 hover:bg-slate-50">
+                    <button type="button" aria-label={`Decrease ${l.name}`} onClick={() => setQty(l.productId, l.qty - 1, l.variantId, uc)} className="flex h-9 w-9 items-center justify-center text-slate-700 hover:bg-slate-50">
                       <Minus className="h-4 w-4" />
                     </button>
                     <input
                       aria-label={`Quantity of ${l.name}`}
                       inputMode="numeric"
                       value={l.qty}
-                      onChange={(e) => setQty(l.productId, parseInt(e.target.value, 10))}
+                      onChange={(e) => setQty(l.productId, parseInt(e.target.value, 10), l.variantId, uc)}
                       className="tabular h-9 w-12 border-x border-slate-300 text-center text-sm focus:outline-none"
                     />
-                    <button type="button" aria-label={`Increase ${l.name}`} onClick={() => setQty(l.productId, l.qty + 1)} className="flex h-9 w-9 items-center justify-center text-slate-700 hover:bg-slate-50">
+                    <button type="button" aria-label={`Increase ${l.name}`} onClick={() => setQty(l.productId, l.qty + 1, l.variantId, uc)} className="flex h-9 w-9 items-center justify-center text-slate-700 hover:bg-slate-50">
                       <Plus className="h-4 w-4" />
                     </button>
                   </div>
-                  <button type="button" aria-label={`Remove ${l.name}`} onClick={() => setCart((p) => p.filter((x) => x.productId !== l.productId))} className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600">
+                  <button type="button" aria-label={`Remove ${l.name}`} onClick={() => setCart((p) => p.filter((x) => !(x.productId === l.productId && (x.variantId ?? null) === (l.variantId ?? null) && (x.unitCount ?? 1) === uc)))} className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600">
                     <Trash2 className="h-4 w-4" />
                   </button>
                 </div>
               </li>
-            ))}
+              );
+            })}
           </ul>
         )}
       </div>
@@ -409,7 +760,7 @@ export default function PosPage() {
           <div className="flex gap-2">
             <Select aria-label="Customer" value={customerId} onChange={(e) => setCustomerId(e.target.value)} className="flex-1">
               <option value="">Walk-in customer</option>
-              {customers.data?.customers.map((c) => (
+              {customersList.map((c) => (
                 <option key={c.id} value={c.id}>{c.name}{c.phone ? ` · ${c.phone}` : ""}</option>
               ))}
             </Select>
@@ -438,7 +789,22 @@ export default function PosPage() {
           </dl>
 
           <fieldset>
-            <legend className="mb-1.5 text-sm font-medium text-slate-700">Payment method</legend>
+            <div className="mb-1.5 flex items-center justify-between">
+              <legend className="text-sm font-medium text-slate-700">Payment method</legend>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-navy-700">
+                <input
+                  type="checkbox"
+                  checked={splitMode}
+                  onChange={(e) => {
+                    setSplitMode(e.target.checked);
+                    setSplitPayments([]);
+                    setSplitAmount("");
+                  }}
+                  className="h-3.5 w-3.5 rounded border-slate-300 text-navy-900"
+                />
+                Split payment
+              </label>
+            </div>
             <div className="grid grid-cols-3 gap-2">
               {METHODS.map((m) => (
                 <label key={m.id} className={cn("flex cursor-pointer flex-col items-center gap-1 rounded-lg border px-2 py-2.5 text-xs font-medium transition-colors has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-emerald-600", method === m.id ? "border-emerald-600 bg-emerald-50 text-emerald-800" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50")}>
@@ -449,7 +815,55 @@ export default function PosPage() {
             </div>
           </fieldset>
 
-          {method === "cash" && (
+          {splitMode && (
+            <div className="space-y-2.5 rounded-xl border border-indigo-200 bg-indigo-50/40 p-3 text-xs">
+              <div className="flex items-center justify-between font-medium">
+                <span className="text-slate-700">Paid: {app.money(splitPaidCents / 100)}</span>
+                <span className={splitRemainingCents > 0 ? "text-amber-700 font-semibold" : "text-emerald-700 font-semibold"}>
+                  {splitRemainingCents > 0 ? `Remaining: ${app.money(splitRemainingCents / 100)}` : "Fully covered"}
+                </span>
+              </div>
+              {splitPayments.length > 0 && (
+                <ul className="divide-y divide-indigo-100 rounded-lg border border-indigo-100 bg-white">
+                  {splitPayments.map((sp, idx) => (
+                    <li key={idx} className="flex items-center justify-between px-2.5 py-1.5">
+                      <span className="capitalize font-medium text-slate-800">
+                        {sp.method} {sp.provider && sp.provider !== "Cash" ? `(${sp.provider})` : ""} · {app.money(sp.amount)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setSplitPayments((prev) => prev.filter((_, i) => i !== idx))}
+                        className="text-red-500 hover:text-red-700"
+                        aria-label="Remove payment component"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="flex gap-2 items-end">
+                <TextField
+                  className="flex-1"
+                  label={`Add ${method} amount`}
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={splitAmount}
+                  onChange={(e) => setSplitAmount(e.target.value)}
+                  placeholder={(splitRemainingCents / 100).toFixed(2)}
+                />
+                <Button type="button" size="sm" variant="secondary" onClick={() => setSplitAmount((splitRemainingCents / 100).toFixed(2))}>
+                  Fill
+                </Button>
+                <Button type="button" size="sm" onClick={addSplitComponent}>
+                  Add
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {!splitMode && method === "cash" && (
             <div className="space-y-2">
               <TextField label="Amount received" type="number" min="0" step="0.01" inputMode="decimal" value={tendered} onChange={(e) => setTendered(e.target.value)} placeholder="0.00" />
               <div className="flex flex-wrap gap-2">
@@ -554,7 +968,11 @@ export default function PosPage() {
             </div>
           )}
 
-          {!online && <Alert tone="warning">You are offline — reconnect to complete the sale.</Alert>}
+          {!online && (
+            <Alert tone="warning">
+              Offline mode active — sales will be saved locally and synced automatically when reconnected.
+            </Alert>
+          )}
           <Button
             variant="accent"
             size="lg"
@@ -562,7 +980,11 @@ export default function PosPage() {
             disabled={!canCharge}
             onClick={() => { setSubmitError(""); setConfirmOpen(true); }}
           >
-            {method === "transfer" && !transferVerified
+            {splitMode
+              ? splitRemainingCents > 0
+                ? `Add ${app.money(splitRemainingCents / 100)} more to charge`
+                : `Review & charge ${calc.t ? app.money(calc.t.totalCents / 100) : ""}`
+              : method === "transfer" && !transferVerified
               ? "Verify transfer alert to charge"
               : method === "card" && !cardVerified
               ? "Confirm card approval to charge"
@@ -620,9 +1042,45 @@ export default function PosPage() {
           </div>
         </div>
       </div>
-      {products.error && !products.data ? (
+      {/* Esthy Sync status bar */}
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs shadow-sm">
+        <div className="flex items-center gap-2">
+          {online ? (
+            <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700">
+              <Wifi className="h-3.5 w-3.5" aria-hidden /> Online
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 font-medium text-amber-700">
+              <WifiOff className="h-3.5 w-3.5" aria-hidden /> Offline mode (using local cache)
+            </span>
+          )}
+          {offlineSnap && (
+            <span className="text-slate-500">
+              · Cached {offlineSnap.products.length} products, {offlineSnap.barcodes.length} barcodes
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          {pendingSales.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setPendingModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-2.5 py-1 font-semibold text-amber-800 hover:bg-amber-200"
+            >
+              {pendingSales.length} pending sync
+            </button>
+          )}
+          {online && pendingSales.length > 0 && (
+            <Button type="button" variant="secondary" size="sm" onClick={() => void runSync()} loading={syncing}>
+              <RefreshCw className="h-3.5 w-3.5" aria-hidden /> Sync now
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {products.error && !products.data && !offlineSnap ? (
         <ErrorState message={products.error} onRetry={products.reload} />
-      ) : !products.data ? (
+      ) : !products.data && !offlineSnap ? (
         <PageLoader label="Loading products…" />
       ) : (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_400px]">
@@ -641,10 +1099,19 @@ export default function PosPage() {
                   autoFocus
                 />
               </div>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => setScannerOpen(true)}
+                className="h-11 shrink-0 gap-2"
+              >
+                <ScanBarcode className="h-4 w-4" aria-hidden />
+                Camera scan
+              </Button>
             </div>
-            {products.data.categories.length > 0 && (
+            {categoriesList.length > 0 && (
               <div className="mb-4 flex gap-2 overflow-x-auto pb-1" role="group" aria-label="Categories">
-                {[{ id: "", name: "All" }, ...products.data.categories].map((c) => (
+                {[{ id: "", name: "All" }, ...categoriesList].map((c) => (
                   <button key={c.id} type="button" aria-pressed={category === c.id} onClick={() => setCategory(c.id)} className={cn("shrink-0 rounded-full border px-3.5 py-1.5 text-sm font-medium transition-colors", category === c.id ? "border-navy-900 bg-navy-900 text-white" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50")}>
                     {c.name}
                   </button>
@@ -749,9 +1216,9 @@ export default function PosPage() {
             <button type="button" onClick={() => setShowPreview((s) => !s)} aria-expanded={showPreview} className="flex w-full items-center justify-between rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
               Live receipt preview <ChevronDown className={cn("h-4 w-4 transition-transform", showPreview && "rotate-180")} />
             </button>
-            {showPreview && previewSale && businessInfo.data && (
+            {showPreview && previewSale && resolvedBusiness && (
               <div className="max-h-96 overflow-y-auto rounded-lg border border-slate-200 bg-slate-100 p-3">
-                <div className="shadow"><ReceiptView sale={previewSale} business={businessInfo.data.business} preview /></div>
+                <div className="shadow"><ReceiptView sale={previewSale} business={resolvedBusiness} preview /></div>
               </div>
             )}
           </div>
@@ -803,6 +1270,80 @@ export default function PosPage() {
           {custErr && <Alert tone="error">{custErr}</Alert>}
           <TextField label="Name" value={newCust.name} onChange={(e) => setNewCust((c) => ({ ...c, name: e.target.value }))} required autoFocus />
           <TextField label="Phone (optional)" type="tel" value={newCust.phone} onChange={(e) => setNewCust((c) => ({ ...c, phone: e.target.value }))} />
+        </div>
+      </Modal>
+
+      {/* Camera barcode scanner */}
+      <Modal
+        open={scannerOpen}
+        onClose={() => setScannerOpen(false)}
+        title="Scan product barcode"
+        size="sm"
+        footer={<Button variant="secondary" onClick={() => setScannerOpen(false)}>Close</Button>}
+      >
+        <div className="space-y-3">
+          <p className="text-xs text-slate-600">Point the camera at a manufacturer or shop-generated barcode.</p>
+          <BarcodeScanner
+            disabled={!scannerOpen}
+            onDetected={(code) => {
+              void lookupBarcode(code);
+            }}
+          />
+        </div>
+      </Modal>
+
+      {/* Pending offline sales queue */}
+      <Modal
+        open={pendingModalOpen}
+        onClose={() => setPendingModalOpen(false)}
+        title="Pending Offline Sales"
+        size="md"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setPendingModalOpen(false)}>Close</Button>
+            {online && pendingSales.length > 0 && (
+              <Button onClick={() => void runSync()} loading={syncing}>
+                <RefreshCw className="h-4 w-4" aria-hidden /> Sync all
+              </Button>
+            )}
+          </>
+        }
+      >
+        <div className="space-y-3">
+          {pendingSales.length === 0 ? (
+            <p className="text-sm text-slate-600">All offline sales have been synchronised.</p>
+          ) : (
+            <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+              {pendingSales.map((item) => (
+                <li key={item.id} className="flex items-start justify-between gap-3 p-3 text-sm">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-slate-900">
+                      {item.previewSale.receiptNumber} · {app.money(item.previewSale.total)}
+                    </p>
+                    <p className="text-xs text-slate-500">
+                      {new Date(item.createdAt).toLocaleString()} · {item.payload.paymentMethod} · Status:{" "}
+                      <span className={item.status === "failed" ? "font-semibold text-red-600" : "font-medium text-amber-700"}>
+                        {item.status}
+                      </span>
+                    </p>
+                    {item.lastError && <p className="mt-1 text-xs text-red-600">{item.lastError}</p>}
+                  </div>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={async () => {
+                      await removePendingSale(item.id);
+                      await refreshOfflineState();
+                      toast.success("Removed pending offline sale");
+                    }}
+                    aria-label={`Discard ${item.previewSale.receiptNumber}`}
+                  >
+                    <Trash2 className="h-4 w-4 text-red-500" />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       </Modal>
     </div>

@@ -24,3 +24,6 @@ coverage
 .env*
 
 node_modules_old/
+
+# Local environment files with secrets
+.env.local

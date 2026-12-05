@@ -1,65 +1,56 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import {
-  BarChart3,
-  Boxes,
   CheckCircle2,
-  Eye,
-  EyeOff,
-  Handshake,
   Loader2,
-  Lock,
-  LogIn,
-  Mail,
-  Printer,
   ShieldCheck,
-  Store,
-  User,
-  UserPlus,
 } from "lucide-react";
-import { ATTRIBUTION, BrandLogo } from "@/components/brand";
+import { ATTRIBUTION } from "@/components/brand";
 import { Alert, cn } from "@/components/ui";
 import { ApiError, apiFetch, useApi } from "@/lib/client";
 import { clearEmbeddedSession, getEmbeddedToken, setEmbeddedSession } from "@/lib/embedded-session";
 
 export type AuthMode = "login" | "register" | "forgot-password" | "reset-password" | "verify-email" | "activate";
 
+const primaryBtnCls =
+  "mt-2 flex h-[50px] w-full cursor-pointer items-center justify-center gap-2.5 rounded-[9px] bg-[linear-gradient(105deg,#174fe1,#137be8)] px-6 text-sm font-semibold text-white shadow-[0_9px_20px_rgba(22,88,232,0.16)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_13px_24px_rgba(22,88,232,0.23)] hover:saturate-110 active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0";
+
 function AuthField({
   id,
   label,
-  icon: Icon,
   error,
   hint,
   required,
+  labelRight,
   children,
 }: {
   id: string;
   label: string;
-  icon?: typeof Mail;
   error?: string;
   hint?: string;
   required?: boolean;
+  labelRight?: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <div className="space-y-1.5">
-      <label htmlFor={id} className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-800">
-        {Icon && <Icon className="h-4 w-4 text-navy-900 shrink-0" aria-hidden />}
-        <span>
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <label htmlFor={id} className="block text-xs font-semibold text-[#27334b]">
           {label}
-          {required && <span className="text-red-500 ml-0.5">*</span>}
-        </span>
-      </label>
+          {required && <sup className="ml-0.5 text-[13px] text-[#e25461]">*</sup>}
+        </label>
+        {labelRight}
+      </div>
       {children}
       {error ? (
-        <p id={`${id}-err`} role="alert" className="text-xs font-medium text-red-600 pl-1">
+        <p id={`${id}-err`} role="alert" className="pl-0.5 text-xs font-medium text-red-600">
           {error}
         </p>
       ) : hint ? (
-        <p id={`${id}-hint`} className="text-xs text-slate-500 pl-1">
+        <p id={`${id}-hint`} className="pl-0.5 text-xs text-[#64748b]">
           {hint}
         </p>
       ) : null}
@@ -69,11 +60,11 @@ function AuthField({
 
 const inputCls = (invalid = false) =>
   cn(
-    "h-12 w-full rounded-2xl border bg-white px-4 text-sm text-slate-900 shadow-sm transition-all placeholder:text-slate-400",
+    "h-[49px] w-full rounded-[9px] border bg-white px-3.5 text-[13px] text-[#0f172a] transition-all placeholder:text-[#a3adbd]",
     "focus:outline-none focus:ring-4",
     invalid
       ? "border-red-400 focus:border-red-500 focus:ring-red-500/10"
-      : "border-slate-200 hover:border-slate-300 focus:border-blue-500 focus:ring-blue-500/15"
+      : "border-[#dfe6f0] hover:border-[#c9d4e4] focus:border-[#4380fa] focus:ring-[#4380fa]/10",
   );
 
 function PasswordField({
@@ -97,29 +88,35 @@ function PasswordField({
 }) {
   const [show, setShow] = useState(false);
   return (
-    <AuthField id={id} label={label} icon={Lock} error={error} hint={hint} required>
-      <div className="relative">
-        <input
-          id={id}
-          type={show ? "text" : "password"}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={placeholder}
-          autoComplete={autoComplete}
-          required
-          aria-invalid={!!error}
-          aria-describedby={error ? `${id}-err` : hint ? `${id}-hint` : undefined}
-          className={cn(inputCls(!!error), "pr-11")}
-        />
+    <AuthField
+      id={id}
+      label={label}
+      error={error}
+      hint={hint}
+      required
+      labelRight={
         <button
           type="button"
           onClick={() => setShow((s) => !s)}
           aria-label={show ? "Hide password" : "Show password"}
-          className="absolute right-3.5 top-1/2 -translate-y-1/2 rounded-lg p-1 text-slate-400 hover:text-slate-700 transition-colors"
+          className="cursor-pointer px-1.5 py-0.5 text-[11px] font-medium text-[#687897] transition-colors hover:text-[#174fe1]"
         >
-          {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+          {show ? "Hide" : "Show"}
         </button>
-      </div>
+      }
+    >
+      <input
+        id={id}
+        type={show ? "text" : "password"}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        autoComplete={autoComplete}
+        required
+        aria-invalid={!!error}
+        aria-describedby={error ? `${id}-err` : hint ? `${id}-hint` : undefined}
+        className={inputCls(!!error)}
+      />
     </AuthField>
   );
 }
@@ -192,11 +189,15 @@ function LoginForm() {
   return (
     <form onSubmit={handleSubmit} className="space-y-4" noValidate>
       {params.get("expired") && (
-        <Alert tone="warning">Your session ended before its normal expiry, so we signed you out for security. Please sign in again.</Alert>
+        <Alert tone="warning">
+          Your session ended before its normal expiry, so we signed you out for security. Please sign in again.
+        </Alert>
       )}
       {params.get("reset") && <Alert tone="success">Password updated. You can now sign in.</Alert>}
       {params.get("activated") && (
-        <Alert tone="success">Your staff account has been activated successfully! You can now sign in with your email and password.</Alert>
+        <Alert tone="success">
+          Your staff account has been activated successfully! You can now sign in with your email and password.
+        </Alert>
       )}
       {params.get("verified") && (
         <Alert tone="success">Your account has been created successfully. Sign in to continue.</Alert>
@@ -210,10 +211,14 @@ function LoginForm() {
               onClick={async () => {
                 if (!email) return;
                 try {
-                  await apiFetch("/api/auth/resend-verification", { method: "POST", body: { email: email.trim().toLowerCase() } });
+                  await apiFetch("/api/auth/resend-verification", {
+                    method: "POST",
+                    body: { email: email.trim().toLowerCase() },
+                  });
                   alert("Verification email resent! Check your inbox.");
-                } catch (e: any) {
-                  alert(e.message || "Failed to resend verification email.");
+                } catch (err: unknown) {
+                  const message = err instanceof Error ? err.message : "Failed to resend verification email.";
+                  alert(message);
                 }
               }}
               className="mt-2 block text-xs font-bold text-blue-700 underline hover:text-blue-800"
@@ -224,7 +229,7 @@ function LoginForm() {
         </Alert>
       )}
 
-      <AuthField id="login-email" label="Email address" icon={Mail} error={s.fields.email} required>
+      <AuthField id="login-email" label="Email address" error={s.fields.email} required>
         <input
           id="login-email"
           type="email"
@@ -248,30 +253,30 @@ function LoginForm() {
         placeholder="Enter your password"
       />
 
-      <div className="flex justify-end pt-1">
-        <Link href="/forgot-password" className="text-sm font-semibold text-blue-600 hover:text-blue-700 hover:underline">
-          Forgot password? &gt;
+      <div className="flex justify-end pt-0.5">
+        <Link
+          href="/forgot-password"
+          className="text-xs font-semibold text-[#245bd2] hover:underline"
+        >
+          Forgot password? <span className="ml-0.5">&nearr;</span>
         </Link>
       </div>
 
-      <button
-        type="submit"
-        disabled={s.loading}
-        className="mt-2 flex h-12 w-full items-center justify-center gap-2.5 rounded-2xl bg-gradient-to-r from-blue-600 via-blue-600 to-sky-500 px-6 font-semibold text-white shadow-lg shadow-blue-500/25 transition-all duration-200 hover:from-blue-700 hover:to-sky-600 hover:shadow-blue-500/35 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
-      >
-        {s.loading ? <Loader2 className="h-5 w-5 animate-spin" /> : <LogIn className="h-5 w-5" />}
+      <button type="submit" disabled={s.loading} className={primaryBtnCls}>
+        {s.loading && <Loader2 className="h-4 w-4 animate-spin" />}
         <span>{s.loading ? "Signing in…" : "Sign in"}</span>
+        {!s.loading && <span className="text-lg leading-none">&rarr;</span>}
       </button>
 
-      <div className="mt-4 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-3.5 text-center space-y-1.5">
-        <p className="text-xs text-slate-600">
+      <div className="mt-3.5 rounded-[10px] border border-[#e7edf5] bg-[#f9fbfe] px-3.5 py-3.5 text-center">
+        <p className="mb-2 text-[11px] text-[#69758a]">
           Want to start your own store or boutique?
         </p>
         <Link
           href="/register"
-          className="inline-flex items-center gap-1 text-xs font-bold text-blue-600 hover:text-blue-700 hover:underline"
+          className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#245bd2] hover:underline"
         >
-          Create a Store Account &rarr;
+          Create a Store Account <span>&rarr;</span>
         </Link>
       </div>
     </form>
@@ -289,7 +294,7 @@ function CreatedPanel({
 }) {
   return (
     <div className="space-y-5">
-      <div className="flex items-start gap-3.5 rounded-2xl border border-emerald-200 bg-emerald-50/80 p-5 shadow-sm">
+      <div className="flex items-start gap-3.5 rounded-xl border border-emerald-200 bg-emerald-50/80 p-5 shadow-sm">
         <CheckCircle2 className="mt-0.5 h-6 w-6 shrink-0 text-emerald-600" aria-hidden />
         <div>
           <p className="font-bold text-emerald-900">Your account has been created successfully.</p>
@@ -306,12 +311,9 @@ function CreatedPanel({
           recorded as verified.
         </Alert>
       )}
-      <Link
-        href={verificationRequired ? "/login?verified=1" : "/login"}
-        className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-blue-600 to-sky-500 px-6 font-semibold text-white shadow-lg shadow-blue-500/25 transition-all hover:from-blue-700 hover:to-sky-600 active:scale-[0.99]"
-      >
-        <LogIn className="h-5 w-5" />
+      <Link href={verificationRequired ? "/login?verified=1" : "/login"} className={primaryBtnCls}>
         <span>Go to sign in</span>
+        <span className="text-lg leading-none">&rarr;</span>
       </Link>
     </div>
   );
@@ -320,33 +322,29 @@ function CreatedPanel({
 function AuthorizedOnlyPanel() {
   return (
     <div className="space-y-6 text-center">
-      <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-amber-500/10 text-amber-600 border border-amber-200 shadow-sm">
-        <ShieldCheck className="h-8 w-8" />
+      <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-xl border border-amber-200 bg-amber-500/10 text-amber-600 shadow-sm">
+        <ShieldCheck className="h-7 w-7" />
       </div>
 
       <div className="space-y-2">
-        <h2 className="text-xl font-bold text-slate-900">
-          Self-Registration Closed
-        </h2>
-        <p className="text-sm leading-relaxed text-slate-600">
-          Charlotte Esthy POS is a private store system. Accounts are only issued to authorized staff by store administrators in <strong>Team &amp; Permissions</strong>.
+        <h2 className="text-xl font-bold text-[#0f172a]">Self-Registration Closed</h2>
+        <p className="text-sm leading-relaxed text-[#64748b]">
+          Charlotte Esthy POS is a private store system. Accounts are only issued to authorized staff by store
+          administrators in <strong>Team &amp; Permissions</strong>.
         </p>
       </div>
 
-      <div className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4 text-left space-y-2.5">
-        <p className="text-xs font-semibold text-slate-700">Need an account?</p>
-        <ul className="text-xs text-slate-600 space-y-1.5 list-disc pl-4">
+      <div className="space-y-2.5 rounded-[10px] border border-[#e7edf5] bg-[#f9fbfe] p-4 text-left">
+        <p className="text-xs font-semibold text-[#27334b]">Need an account?</p>
+        <ul className="list-disc space-y-1.5 pl-4 text-xs text-[#69758a]">
           <li>Ask your store owner or manager to add your account from their dashboard.</li>
           <li>Already received your login credentials? Sign in below.</li>
         </ul>
       </div>
 
-      <Link
-        href="/login"
-        className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-blue-600 to-sky-500 px-6 font-semibold text-white shadow-lg shadow-blue-500/25 transition-all hover:from-blue-700 hover:to-sky-600 active:scale-[0.99]"
-      >
-        <LogIn className="h-5 w-5" />
+      <Link href="/login" className={primaryBtnCls}>
         <span>Return to Sign in</span>
+        <span className="text-lg leading-none">&rarr;</span>
       </Link>
     </div>
   );
@@ -390,7 +388,7 @@ function RegisterForm() {
     <form onSubmit={handleRegister} className="space-y-4" noValidate>
       {s.error && <Alert tone="error">{s.error}</Alert>}
 
-      <AuthField id="reg-name" label="Full name" icon={User} error={s.fields.fullName} required>
+      <AuthField id="reg-name" label="Full name" error={s.fields.fullName} required>
         <input
           id="reg-name"
           type="text"
@@ -404,7 +402,7 @@ function RegisterForm() {
         />
       </AuthField>
 
-      <AuthField id="reg-biz" label="Store or Boutique name" icon={Store} error={s.fields.businessName} required>
+      <AuthField id="reg-biz" label="Store or Boutique name" error={s.fields.businessName} required>
         <input
           id="reg-biz"
           type="text"
@@ -416,7 +414,7 @@ function RegisterForm() {
         />
       </AuthField>
 
-      <AuthField id="reg-email" label="Email address" icon={Mail} error={s.fields.email} required>
+      <AuthField id="reg-email" label="Email address" error={s.fields.email} required>
         <input
           id="reg-email"
           type="email"
@@ -440,18 +438,15 @@ function RegisterForm() {
         placeholder="Enter your password"
       />
 
-      <button
-        type="submit"
-        disabled={s.loading}
-        className="mt-2 flex h-12 w-full items-center justify-center gap-2.5 rounded-2xl bg-gradient-to-r from-blue-600 via-blue-600 to-sky-500 px-6 font-semibold text-white shadow-lg shadow-blue-500/25 transition-all duration-200 hover:from-blue-700 hover:to-sky-600 hover:shadow-blue-500/35 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
-      >
-        {s.loading ? <Loader2 className="h-5 w-5 animate-spin" /> : <UserPlus className="h-5 w-5" />}
+      <button type="submit" disabled={s.loading} className={primaryBtnCls}>
+        {s.loading && <Loader2 className="h-4 w-4 animate-spin" />}
         <span>{s.loading ? "Creating account…" : "Create store account"}</span>
+        {!s.loading && <span className="text-lg leading-none">&rarr;</span>}
       </button>
 
-      <p className="text-center text-sm text-slate-500 pt-2">
+      <p className="pt-1 text-center text-xs text-[#69758a]">
         Already have an account?{" "}
-        <Link href="/login" className="font-semibold text-blue-600 hover:text-blue-700 hover:underline">
+        <Link href="/login" className="font-semibold text-[#245bd2] hover:underline">
           Sign in
         </Link>
       </p>
@@ -486,20 +481,25 @@ function VerifyEmailForm() {
     return (
       <div className="space-y-4">
         <Alert tone="error">This verification link is incomplete. Open the link from your email again.</Alert>
-        <Link href="/login" className="block text-center text-sm font-semibold text-blue-600 hover:underline">
+        <Link href="/login" className="block text-center text-xs font-semibold text-[#245bd2] hover:underline">
           Go to sign in
         </Link>
       </div>
     );
   }
   if (state === "working") {
-    return <p className="text-sm text-slate-600 text-center py-4">Verifying your email address…</p>;
+    return (
+      <div className="flex items-center justify-center gap-2.5 py-6 text-sm text-[#64748b]">
+        <Loader2 className="h-5 w-5 animate-spin text-[#174fe1]" />
+        <span>Verifying your email address…</span>
+      </div>
+    );
   }
   if (state === "error") {
     return (
       <div className="space-y-4">
         <Alert tone="error">{error}</Alert>
-        <Link href="/login" className="block text-center text-sm font-semibold text-blue-600 hover:underline">
+        <Link href="/login" className="block text-center text-xs font-semibold text-[#245bd2] hover:underline">
           Go to sign in
         </Link>
       </div>
@@ -507,19 +507,18 @@ function VerifyEmailForm() {
   }
   return (
     <div className="space-y-5">
-      <div className="flex items-start gap-3.5 rounded-2xl border border-emerald-200 bg-emerald-50/80 p-5 shadow-sm">
+      <div className="flex items-start gap-3.5 rounded-xl border border-emerald-200 bg-emerald-50/80 p-5 shadow-sm">
         <CheckCircle2 className="mt-0.5 h-6 w-6 shrink-0 text-emerald-600" aria-hidden />
         <div>
           <p className="font-bold text-emerald-900">Your account has been created successfully.</p>
-          <p className="mt-1.5 text-sm leading-relaxed text-emerald-800">Your email address is verified. Sign in to start using Charlotte Esthy.</p>
+          <p className="mt-1.5 text-sm leading-relaxed text-emerald-800">
+            Your email address is verified. Sign in to start using Charlotte Esthy.
+          </p>
         </div>
       </div>
-      <Link
-        href="/login?verified=1"
-        className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-blue-600 to-sky-500 px-6 font-semibold text-white shadow-lg shadow-blue-500/25 transition-all hover:from-blue-700 hover:to-sky-600 active:scale-[0.99]"
-      >
-        <LogIn className="h-5 w-5" />
+      <Link href="/login?verified=1" className={primaryBtnCls}>
         <span>Go to sign in</span>
+        <span className="text-lg leading-none">&rarr;</span>
       </Link>
     </div>
   );
@@ -532,19 +531,19 @@ function ForgotForm() {
   const s = useSubmit();
 
   if (config.error && !config.data) return <Alert tone="error">{config.error}</Alert>;
-  if (!config.data) return <p className="text-sm text-slate-600 text-center py-4">Checking recovery options…</p>;
+  if (!config.data) return <p className="py-4 text-center text-sm text-[#64748b]">Checking recovery options…</p>;
 
   if (!config.data.resetEmailConfigured) {
     return (
       <div className="space-y-4">
         <Alert tone="warning">
-          <strong>Email password recovery isn&apos;t configured on this server.</strong> No email can be sent and no reset
-          link has been created.
+          <strong>Email password recovery isn&apos;t configured on this server.</strong> No email can be sent and no
+          reset link has been created.
         </Alert>
         <div className="space-y-2 text-sm text-slate-700">
           <p>
             <strong>Know your password?</strong>{" "}
-            <Link href="/login" className="font-semibold text-blue-600 underline">
+            <Link href="/login" className="font-semibold text-[#245bd2] underline">
               Sign in here
             </Link>
             .
@@ -560,7 +559,7 @@ function ForgotForm() {
         <Alert tone="info">
           If <strong>{email}</strong> belongs to an account, you&apos;ll receive a reset link shortly.
         </Alert>
-        <Link href="/login" className="block text-center text-sm font-semibold text-blue-600 hover:underline">
+        <Link href="/login" className="block text-center text-xs font-semibold text-[#245bd2] hover:underline">
           Back to sign in
         </Link>
       </div>
@@ -579,7 +578,7 @@ function ForgotForm() {
       }
     >
       {s.error && <Alert tone="error">{s.error}</Alert>}
-      <AuthField id="forgot-email" label="Email address" icon={Mail} error={s.fields.email} required>
+      <AuthField id="forgot-email" label="Email address" error={s.fields.email} required>
         <input
           id="forgot-email"
           type="email"
@@ -592,15 +591,12 @@ function ForgotForm() {
           className={inputCls(!!s.fields.email)}
         />
       </AuthField>
-      <button
-        type="submit"
-        disabled={s.loading}
-        className="mt-2 flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-blue-600 via-blue-600 to-sky-500 px-6 font-semibold text-white shadow-lg shadow-blue-500/25 transition-all hover:from-blue-700 hover:to-sky-600 active:scale-[0.99] disabled:opacity-60"
-      >
-        {s.loading ? <Loader2 className="h-5 w-5 animate-spin" /> : <Mail className="h-5 w-5" />}
+      <button type="submit" disabled={s.loading} className={primaryBtnCls}>
+        {s.loading && <Loader2 className="h-4 w-4 animate-spin" />}
         <span>{s.loading ? "Requesting…" : "Request reset email"}</span>
+        {!s.loading && <span className="text-lg leading-none">&rarr;</span>}
       </button>
-      <Link href="/login" className="block text-center text-sm font-semibold text-blue-600 hover:underline pt-1">
+      <Link href="/login" className="block pt-1 text-center text-xs font-semibold text-[#245bd2] hover:underline">
         Back to sign in
       </Link>
     </form>
@@ -617,9 +613,10 @@ function ActivateForm() {
     return (
       <div className="space-y-4">
         <Alert tone="error">
-          This activation link is missing its secure token. Please ask your store owner or manager to resend your invitation link.
+          This activation link is missing its secure token. Please ask your store owner or manager to resend your
+          invitation link.
         </Alert>
-        <Link href="/login" className="block text-center text-sm font-semibold text-blue-600 hover:underline">
+        <Link href="/login" className="block text-center text-xs font-semibold text-[#245bd2] hover:underline">
           Go to sign in
         </Link>
       </div>
@@ -641,7 +638,7 @@ function ActivateForm() {
       }
     >
       {s.error && <Alert tone="error">{s.error}</Alert>}
-      <div className="rounded-2xl border border-blue-100 bg-blue-50/70 p-4 text-xs text-blue-900 leading-relaxed mb-2">
+      <div className="mb-2 rounded-[10px] border border-[#e7edf5] bg-[#f9fbfe] p-3.5 text-xs leading-relaxed text-[#53617a]">
         Welcome to Charlotte Esthy POS! Please choose your password below to activate your staff account.
       </div>
       <PasswordField
@@ -663,13 +660,10 @@ function ActivateForm() {
         autoComplete="new-password"
         placeholder="Confirm your new password"
       />
-      <button
-        type="submit"
-        disabled={s.loading || password.length < 8}
-        className="mt-2 flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-blue-600 via-blue-600 to-sky-500 px-6 font-semibold text-white shadow-lg shadow-blue-500/25 transition-all hover:from-blue-700 hover:to-sky-600 active:scale-[0.99] disabled:opacity-60"
-      >
-        {s.loading ? <Loader2 className="h-5 w-5 animate-spin" /> : <ShieldCheck className="h-5 w-5" />}
+      <button type="submit" disabled={s.loading || password.length < 8} className={primaryBtnCls}>
+        {s.loading && <Loader2 className="h-4 w-4 animate-spin" />}
         <span>{s.loading ? "Activating account…" : "Activate Account & Continue"}</span>
+        {!s.loading && <span className="text-lg leading-none">&rarr;</span>}
       </button>
     </form>
   );
@@ -681,7 +675,9 @@ function ResetForm() {
   const [confirm, setConfirm] = useState("");
   const s = useSubmit();
   if (!token) {
-    return <Alert tone="error">This reset link is missing its token. Please request a new link from the sign-in page.</Alert>;
+    return (
+      <Alert tone="error">This reset link is missing its token. Please request a new link from the sign-in page.</Alert>
+    );
   }
   return (
     <form
@@ -715,31 +711,57 @@ function ResetForm() {
         autoComplete="new-password"
         placeholder="Confirm your new password"
       />
-      <button
-        type="submit"
-        disabled={s.loading}
-        className="mt-2 flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-blue-600 via-blue-600 to-sky-500 px-6 font-semibold text-white shadow-lg shadow-blue-500/25 transition-all hover:from-blue-700 hover:to-sky-600 active:scale-[0.99] disabled:opacity-60"
-      >
-        {s.loading ? <Loader2 className="h-5 w-5 animate-spin" /> : <Lock className="h-5 w-5" />}
+      <button type="submit" disabled={s.loading} className={primaryBtnCls}>
+        {s.loading && <Loader2 className="h-4 w-4 animate-spin" />}
         <span>{s.loading ? "Updating…" : "Update password"}</span>
+        {!s.loading && <span className="text-lg leading-none">&rarr;</span>}
       </button>
     </form>
   );
 }
 
-const COPY: Record<AuthMode, { title: string; subtitle: string }> = {
-  login: { title: "Welcome back", subtitle: "Sign in to continue to your point of sale." },
-  register: { title: "Welcome back", subtitle: "Sign in to continue to your point of sale." },
-  "forgot-password": { title: "Password recovery", subtitle: "Enter your email to receive recovery instructions." },
-  "reset-password": { title: "Choose a new password", subtitle: "Pick a strong password you haven't used before." },
-  "verify-email": { title: "Verify your email", subtitle: "One quick step to finish creating your account." },
-  activate: { title: "Activate staff account", subtitle: "Set your personal password to activate your staff account." },
+const COPY: Record<AuthMode, { eyebrow: string; title: string; subtitle: string }> = {
+  login: {
+    eyebrow: "Good to have you back",
+    title: "Welcome back",
+    subtitle: "Sign in to continue to your point of sale.",
+  },
+  register: {
+    eyebrow: "Start your store",
+    title: "Authorized Access",
+    subtitle: "Charlotte Esthy POS staff portal",
+  },
+  "forgot-password": {
+    eyebrow: "Account recovery",
+    title: "Password recovery",
+    subtitle: "Enter your email to receive recovery instructions.",
+  },
+  "reset-password": {
+    eyebrow: "Security update",
+    title: "Choose a new password",
+    subtitle: "Pick a strong password you haven't used before.",
+  },
+  "verify-email": {
+    eyebrow: "Email confirmation",
+    title: "Verify your email",
+    subtitle: "One quick step to finish creating your account.",
+  },
+  activate: {
+    eyebrow: "Staff onboarding",
+    title: "Activate staff account",
+    subtitle: "Set your personal password to activate your staff account.",
+  },
 };
 
+const BENEFITS = [
+  { num: "01", text: "Receipts you can print, download and share" },
+  { num: "02", text: "Live inventory with full stock history" },
+  { num: "03", text: "Sales analytics from your real data" },
+  { num: "04", text: "Role-based access for every team member" },
+];
+
 export function AuthScreen({ mode }: { mode: AuthMode }) {
-  const isRegister = mode === "register";
-  const title = isRegister ? "Authorized Access" : COPY[mode].title;
-  const subtitle = isRegister ? "Charlotte Esthy POS staff portal" : COPY[mode].subtitle;
+  const { eyebrow, title, subtitle } = COPY[mode];
 
   let form: ReactNode;
   if (mode === "login") form = <LoginForm />;
@@ -749,152 +771,126 @@ export function AuthScreen({ mode }: { mode: AuthMode }) {
   else if (mode === "activate") form = <ActivateForm />;
   else form = <ResetForm />;
 
-  const features = [
-    {
-      icon: Printer,
-      text: "Receipts you can print, download and share",
-      iconBg: "bg-blue-600/30 text-sky-300 border border-blue-400/30 shadow-[0_0_15px_rgba(56,189,248,0.25)]",
-    },
-    {
-      icon: Boxes,
-      text: "Live inventory with full stock history",
-      iconBg: "bg-emerald-600/30 text-emerald-300 border border-emerald-400/30 shadow-[0_0_15px_rgba(52,211,153,0.25)]",
-    },
-    {
-      icon: BarChart3,
-      text: "Sales analytics from your real data",
-      iconBg: "bg-purple-600/30 text-purple-300 border border-purple-400/30 shadow-[0_0_15px_rgba(192,132,252,0.25)]",
-    },
-    {
-      icon: ShieldCheck,
-      text: "Role-based access for every team member",
-      iconBg: "bg-amber-600/30 text-amber-300 border border-amber-400/30 shadow-[0_0_15px_rgba(251,191,36,0.25)]",
-    },
-  ];
-
   return (
-    <div className="relative min-h-dvh w-full overflow-hidden bg-[#f8fafc] flex flex-col lg:flex-row">
-      {/* ──────────────── LEFT HERO PANEL (DESKTOP) ──────────────── */}
-      <aside className="relative hidden lg:flex lg:w-[48%] xl:w-[50%] flex-col justify-between overflow-hidden bg-gradient-to-b from-[#020b22] via-[#061743] to-[#030e2f] p-10 xl:p-14 text-white">
-        {/* Ambient radial glows */}
-        <div aria-hidden className="pointer-events-none absolute -left-20 -top-20 h-96 w-96 rounded-full bg-sky-500/15 blur-3xl" />
-        <div aria-hidden className="pointer-events-none absolute right-10 top-1/3 h-96 w-96 rounded-full bg-blue-600/20 blur-3xl" />
+    <main
+      aria-label="Esthy-POS sign in"
+      className="grid min-h-dvh w-full grid-cols-1 lg:grid-cols-[minmax(390px,0.92fr)_1.08fr]"
+    >
+      {/* ──────────────── LEFT BRAND PANEL ──────────────── */}
+      <section className="relative flex flex-col justify-between overflow-hidden bg-[radial-gradient(ellipse_at_14%_45%,#16366d_0%,#111d41_45%,#0b1430_100%)] px-6 py-6 text-[#f8fbff] sm:px-8 sm:py-8 lg:min-h-dvh lg:px-[clamp(30px,5vw,76px)] lg:pt-[38px] lg:pb-[34px]">
+        {/* Concentric subtle ring accent */}
+        <div
+          aria-hidden
+          className="pointer-events-none absolute -right-[290px] top-[17%] h-[520px] w-[520px] rounded-full border border-[#4c83d8]/20 shadow-[0_0_0_48px_rgba(76,131,216,0.06),0_0_0_100px_rgba(76,131,216,0.035)]"
+        />
 
-        {/* Ambient POS Terminal illustration on counter */}
-        <div aria-hidden className="pointer-events-none absolute -right-6 bottom-16 hidden xl:block w-72 select-none opacity-85 drop-shadow-[0_20px_40px_rgba(2,132,199,0.35)]">
-          <img src="/pos-device-wide.png" alt="POS Terminal" className="h-auto w-full object-contain" />
+        {/* Brand Lockup */}
+        <div className="relative z-10 flex items-center gap-3">
+          <img
+            src="/logo-badge.png"
+            alt="Esthy-POS badge"
+            className="h-[34px] w-10 object-contain"
+          />
+          <div>
+            <strong className="block text-base font-bold tracking-[-0.03em] text-white">
+              Esthy-POS
+              <span className="ml-1 text-[10px] font-bold text-[#38d1df]">OS</span>
+            </strong>
+            <small className="mt-0.5 block text-[11px] text-[#aab7d2]">
+              Intelligent Retail System
+            </small>
+          </div>
         </div>
 
-        {/* Flowing decorative wave divider on right edge */}
-        <div aria-hidden className="pointer-events-none absolute -right-[1px] inset-y-0 hidden lg:block w-28 xl:w-36 overflow-visible z-10">
-          <svg viewBox="0 0 120 800" preserveAspectRatio="none" fill="none" className="h-full w-full">
-            <path
-              d="M-20,0 C90,160 30,380 95,580 C130,700 80,780 120,800 L120,0 Z"
-              fill="url(#cyanGlow)"
-              opacity="0.3"
-            />
-            <path
-              d="M-10,0 C85,160 25,380 90,580 C125,700 75,780 115,800"
-              stroke="#00d2ff"
-              strokeWidth="4"
-              strokeLinecap="round"
-              opacity="0.75"
-            />
-            <path
-              d="M0,0 C75,160 15,380 80,580 C115,700 65,780 105,800 L120,800 L120,0 Z"
-              className="fill-[#f8fafc]"
-            />
-            <defs>
-              <linearGradient id="cyanGlow" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stopColor="#00d2ff" />
-                <stop offset="50%" stopColor="#0284c7" />
-                <stop offset="100%" stopColor="#38bdf8" />
-              </linearGradient>
-            </defs>
-          </svg>
-        </div>
-
-        {/* Top Logo */}
-        <div className="relative z-20">
-          <BrandLogo light size={44} />
-        </div>
-
-        {/* Middle Value Proposition & Features */}
-        <div className="relative z-20 my-auto py-8 max-w-lg">
-          <h2 className="text-3xl sm:text-4xl xl:text-5xl font-bold leading-[1.15] tracking-tight text-white">
-            Sell faster.<br />
-            Know your numbers.<br />
-            <span className="bg-gradient-to-r from-sky-400 via-cyan-300 to-blue-400 bg-clip-text text-transparent">
-              Stay in control.
-            </span>
-          </h2>
-          <p className="mt-4 max-w-md text-sm sm:text-base leading-relaxed text-blue-100/80">
+        {/* Hero Copy & Numbered Benefits */}
+        <div className="relative z-10 my-9 max-w-[580px] lg:my-10">
+          <p className="mb-4 text-[10px] font-bold uppercase tracking-[0.18em] text-[#7797d2]">
+            A clearer view of every sale
+          </p>
+          <h1 className="ce-arrive text-[2.45rem] font-semibold leading-[0.99] tracking-[-0.055em] text-white sm:text-[3.4rem] xl:text-[4.5rem]">
+            Sell faster.
+            <br />
+            Know your numbers.
+            <br />
+            <em className="not-italic text-[#38d1df]">Stay in control.</em>
+          </h1>
+          <p className="my-5 max-w-[410px] text-sm leading-[1.7] text-[#bac7dc] sm:my-6 sm:text-[15px]">
             A calm, dependable point of sale built for shops that care about every receipt.
           </p>
 
-          <ul className="mt-8 space-y-4">
-            {features.map((f) => (
-              <li key={f.text} className="flex items-center gap-3.5 text-sm text-blue-50/90 font-medium">
-                <span className={cn("flex h-10 w-10 shrink-0 items-center justify-center rounded-xl", f.iconBg)}>
-                  <f.icon className="h-5 w-5" />
-                </span>
-                <span>{f.text}</span>
+          <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-1 lg:gap-[13px]">
+            {BENEFITS.map((b, i) => (
+              <li
+                key={b.num}
+                style={{ animationDelay: `${i * 80}ms` }}
+                className="ce-rise flex items-center gap-3 text-xs text-[#e2eaf8] sm:text-[13px]"
+              >
+                <b className="grid h-[29px] w-[29px] flex-none place-items-center rounded-[9px] border border-[#45d8ea]/35 text-[9px] font-bold tracking-[0.05em] text-[#64ddeb]">
+                  {b.num}
+                </b>
+                <span>{b.text}</span>
               </li>
             ))}
           </ul>
         </div>
 
-        {/* Bottom Attribution with handshake icon */}
-        <div className="relative z-20 flex items-center gap-3 text-xs text-blue-200/80">
-          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-sky-400/30 bg-sky-500/20 text-sky-300 shadow-sm">
-            <Handshake className="h-4 w-4" />
+        {/* Bottom Attribution & Corner POS Terminal */}
+        <div className="relative z-10 flex items-center justify-between gap-4 pt-3 text-[11px] text-[#a9b8d4]">
+          <span>{ATTRIBUTION}</span>
+          <div
+            aria-hidden
+            className="pointer-events-none absolute -bottom-3 -right-4 grid h-[90px] w-[70px] place-items-center opacity-90 sm:h-[135px] sm:w-[100px]"
+          >
+            <img
+              src="/pos-device-wide.png"
+              alt=""
+              className="h-full w-full object-contain drop-shadow-[0_12px_24px_rgba(2,9,28,0.6)]"
+            />
           </div>
-          <span className="italic">{ATTRIBUTION}</span>
-          <span aria-hidden className="h-px flex-1 max-w-[140px] bg-gradient-to-r from-sky-400/50 to-transparent" />
         </div>
-      </aside>
+      </section>
 
-      {/* ──────────────── RIGHT FORM CONTAINER ──────────────── */}
-      <main className="relative flex flex-1 flex-col items-center justify-center bg-gradient-to-br from-[#f8fafc] via-[#f1f5f9] to-[#e0f2fe]/40 px-4 py-10 sm:px-8 sm:py-16">
-        {/* Subtle decorative dot grid pattern in top right */}
-        <div aria-hidden className="pointer-events-none absolute right-6 top-6 sm:right-10 sm:top-10 grid grid-cols-6 gap-2.5 opacity-35">
-          {Array.from({ length: 30 }).map((_, i) => (
-            <div key={i} className="h-1.5 w-1.5 rounded-full bg-blue-500" />
-          ))}
-        </div>
-
-        {/* Mobile Header Logo */}
-        <div className="mb-6 flex justify-center lg:hidden">
-          <BrandLogo size={44} />
+      {/* ──────────────── RIGHT FORM PANEL ──────────────── */}
+      <section className="flex flex-1 flex-col items-center justify-between gap-6 bg-[radial-gradient(ellipse_at_50%_45%,#ffffff_0%,#f8faff_48%,#eef3f9_100%)] px-5 py-6 sm:px-8 sm:py-8 lg:min-h-dvh lg:px-[clamp(28px,5vw,76px)] lg:pt-[34px] lg:pb-[25px]">
+        {/* Top System Status Strip */}
+        <div className="flex w-full max-w-[520px] items-center justify-between text-[10px] tracking-[0.1em] text-[#8490a5]">
+          <span className="font-bold text-[#53617a]">ESTHY / RETAIL SYSTEM</span>
+          <span className="flex items-center gap-1.5 tracking-normal">
+            <i className="h-1.5 w-1.5 rounded-full bg-[#24be9a] shadow-[0_0_0_4px_rgba(36,190,154,0.11)]" />
+            Your store, in focus
+          </span>
         </div>
 
-        {/* Floating White Card */}
-        <div className="relative z-20 w-full max-w-[480px] rounded-[32px] border border-slate-100/90 bg-white p-7 sm:p-10 shadow-[0_25px_60px_-15px_rgba(2,132,199,0.12),0_10px_20px_-10px_rgba(15,23,42,0.06)]">
-          {/* Top Avatar Circle Badge */}
-          <div className="mx-auto mb-5 flex h-18 w-18 sm:h-20 sm:w-20 items-center justify-center rounded-full bg-gradient-to-b from-sky-400 via-blue-500 to-blue-600 text-white shadow-xl shadow-blue-500/30 ring-8 ring-blue-50">
-            <User className="h-9 w-9 sm:h-10 sm:w-10 fill-white/15" strokeWidth={2.4} />
+        {/* Elevated Login Card */}
+        <div
+          style={{ animationDelay: "80ms" }}
+          className="ce-rise w-full max-w-[448px] rounded-[20px] border border-[#e8edf5] bg-white px-6 py-7 shadow-[0_24px_70px_rgba(28,53,96,0.05),0_3px_10px_rgba(28,53,96,0.03)] sm:px-[42px] sm:pt-[38px] sm:pb-[30px]"
+        >
+          <div className="mb-6 flex h-[45px] w-16 items-center">
+            <img
+              src="/logo-badge.png"
+              alt="Esthy-POS"
+              className="h-[43px] w-[60px] object-contain"
+            />
           </div>
 
-          {/* Title & Subtitle */}
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 text-center">
-            {title}
-          </h1>
-          <p className="mt-1.5 text-sm text-slate-500 text-center mb-6">
-            {subtitle}
+          <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.18em] text-[#4569a6]">
+            {eyebrow}
           </p>
+          <h2 className="text-[31px] font-bold leading-[1.05] tracking-[-0.045em] text-[#0f172a] sm:text-[34px]">
+            {title}
+          </h2>
+          <p className="mt-2.5 mb-7 text-[13px] text-[#64748b]">{subtitle}</p>
 
-          {/* Form Content */}
           {form}
         </div>
 
-        {/* Footer Attribution on mobile */}
-        <div className="mt-8 lg:hidden">
-          <div className="flex items-center gap-2 text-xs text-slate-500">
-            <Handshake className="h-4 w-4 text-blue-600" />
-            <span className="italic">{ATTRIBUTION}</span>
-          </div>
+        {/* Bottom Footer Strip */}
+        <div className="flex w-full max-w-[520px] items-center justify-between text-[10px] tracking-[0.03em] text-[#8490a5]">
+          <span className="font-bold tracking-[0.1em] text-[#53617a]">ESTHY-POS OS</span>
+          <span className="text-right italic text-[#929db0]">{ATTRIBUTION}</span>
         </div>
-      </main>
-    </div>
+      </section>
+    </main>
   );
 }

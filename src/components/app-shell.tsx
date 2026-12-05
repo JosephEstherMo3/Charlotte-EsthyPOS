@@ -65,11 +65,13 @@ function SideNav({ items, onNavigate }: { items: NavItem[]; onNavigate?: () => v
             onClick={onNavigate}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors",
-              active ? "bg-white/10 text-white font-semibold shadow-xs" : "text-navy-200 hover:bg-white/5 hover:text-white",
+              "group flex items-center gap-3 rounded-[10px] px-3 py-2.5 text-sm font-medium transition-all",
+              active
+                ? "bg-[linear-gradient(105deg,rgba(23,79,225,0.45),rgba(19,123,232,0.32))] text-white font-semibold ring-1 ring-[#45d8ea]/30 shadow-xs"
+                : "text-[#aab7d2] hover:bg-white/[0.06] hover:text-white",
             )}
           >
-            <Icon className={cn("h-[18px] w-[18px]", active ? "text-emerald-400" : "text-navy-300 group-hover:text-white")} aria-hidden />
+            <Icon className={cn("h-[18px] w-[18px]", active ? "text-[#38d1df]" : "text-[#7797d2] group-hover:text-white")} aria-hidden />
             {item.label}
           </Link>
         );
@@ -81,20 +83,34 @@ function SideNav({ items, onNavigate }: { items: NavItem[]; onNavigate?: () => v
 function SidebarBody({ items, onNavigate }: { items: NavItem[]; onNavigate?: () => void }) {
   const { business, user, role } = useApp();
   return (
-    <div className="flex h-full flex-col">
-      <div className="px-5 py-5">
-        <BrandLogo light href="/dashboard" size={48} className="w-full justify-center" />
+    <div className="relative flex h-full flex-col overflow-hidden">
+      {/* Subtle concentric ring accent matching login brand-panel */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute -right-40 bottom-10 h-72 w-72 rounded-full border border-[#4c83d8]/15 shadow-[0_0_0_32px_rgba(76,131,216,0.04)]"
+      />
+      <div className="relative z-10 px-5 py-5">
+        <Link href="/dashboard" onClick={onNavigate} className="flex items-center gap-3">
+          <img src="/logo-badge.png" alt="Esthy-POS badge" className="h-[34px] w-10 object-contain" />
+          <div>
+            <strong className="block text-base font-bold tracking-[-0.03em] text-white">
+              Esthy-POS
+              <span className="ml-1 text-[10px] font-bold text-[#38d1df]">OS</span>
+            </strong>
+            <small className="mt-0.5 block text-[11px] text-[#aab7d2]">Intelligent Retail System</small>
+          </div>
+        </Link>
       </div>
-      <div className="mx-4 mb-4 rounded-xl bg-white/5 px-3 py-2.5">
-        <p className="text-[11px] uppercase tracking-wider text-navy-300">Active Business</p>
-        <p className="truncate text-sm font-semibold text-white">{business.name}</p>
+      <div className="relative z-10 mx-4 mb-4 rounded-[10px] border border-[#4c83d8]/25 bg-white/[0.04] px-3 py-2.5">
+        <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#7797d2]">Active Business</p>
+        <p className="mt-0.5 truncate text-sm font-semibold text-white">{business.name}</p>
       </div>
-      <div className="flex-1 overflow-y-auto px-3">
+      <div className="relative z-10 flex-1 overflow-y-auto px-3">
         <SideNav items={items} onNavigate={onNavigate} />
       </div>
-      <div className="border-t border-white/10 px-5 py-4">
+      <div className="relative z-10 border-t border-white/10 px-5 py-4">
         <p className="truncate text-sm font-semibold text-white">{user.fullName}</p>
-        <p className="text-xs text-navy-300">{ROLE_LABELS[role]}</p>
+        <p className="text-xs text-[#aab7d2]">{ROLE_LABELS[role]}</p>
       </div>
     </div>
   );
@@ -184,8 +200,8 @@ function UserMenu() {
 
   return (
     <div ref={ref} className="relative">
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label="Account menu" className="flex items-center gap-2.5 rounded-xl p-1.5 pr-2.5 hover:bg-slate-100 transition-colors">
-        <span className="flex h-9 w-9 items-center justify-center rounded-full bg-navy-900 text-xs font-bold text-white shadow-sm ring-2 ring-white">{initials}</span>
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label="Account menu" className="flex items-center gap-2.5 rounded-[10px] p-1.5 pr-2.5 hover:bg-[#eef3f9]/80 transition-colors">
+        <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[linear-gradient(105deg,#174fe1,#137be8)] text-xs font-bold text-white shadow-sm ring-2 ring-white">{initials}</span>
         <span className="hidden text-left leading-tight sm:block">
           <span className="block max-w-32 truncate text-sm font-semibold text-slate-900">{user.fullName}</span>
           <span className="block text-xs text-slate-500">{ROLE_LABELS[role]}</span>
@@ -255,16 +271,16 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-dvh">
       {/* Desktop sidebar */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 bg-navy-900 lg:block">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 bg-[radial-gradient(ellipse_at_14%_20%,#16366d_0%,#111d41_50%,#0b1430_100%)] lg:block">
         <SidebarBody items={items} />
       </aside>
 
       {/* Mobile drawer */}
       {drawer && (
         <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Navigation menu">
-          <div className="absolute inset-0 bg-navy-950/60" onClick={() => setDrawer(false)} />
-          <div className="ce-fade-in absolute inset-y-0 left-0 w-72 max-w-[85%] bg-navy-900 shadow-2xl">
-            <button ref={closeBtn} type="button" onClick={() => setDrawer(false)} aria-label="Close menu" className="absolute right-3 top-4 rounded-lg p-1.5 text-navy-200 hover:bg-white/10">
+          <div className="absolute inset-0 bg-[#0b1430]/65 backdrop-blur-[2px]" onClick={() => setDrawer(false)} />
+          <div className="ce-fade-in absolute inset-y-0 left-0 w-72 max-w-[85%] bg-[radial-gradient(ellipse_at_14%_20%,#16366d_0%,#111d41_50%,#0b1430_100%)] shadow-2xl">
+            <button ref={closeBtn} type="button" onClick={() => setDrawer(false)} aria-label="Close menu" className="absolute right-3 top-4 z-20 rounded-lg p-1.5 text-[#aab7d2] hover:bg-white/10 hover:text-white">
               <X className="h-5 w-5" />
             </button>
             <SidebarBody items={items} onNavigate={() => setDrawer(false)} />
@@ -273,8 +289,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       )}
 
       <div className="lg:pl-64">
-        <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-slate-200 bg-white/90 px-4 backdrop-blur sm:px-6">
-          <button type="button" onClick={() => setDrawer(true)} aria-label="Open menu" className="rounded-lg p-2 text-slate-700 hover:bg-slate-100 lg:hidden">
+        <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-[#e8edf5] bg-white/90 px-4 backdrop-blur sm:px-6">
+          <button type="button" onClick={() => setDrawer(true)} aria-label="Open menu" className="rounded-[9px] p-2 text-[#53617a] hover:bg-[#eef3f9] lg:hidden">
             <Menu className="h-5 w-5" />
           </button>
           <form
@@ -286,13 +302,13 @@ export function AppShell({ children }: { children: ReactNode }) {
               setQ("");
             }}
           >
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" aria-hidden />
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8490a5]" aria-hidden />
             <input
               value={q}
               onChange={(e) => setQ(e.target.value)}
               aria-label="Search receipts or customers"
               placeholder="Search receipts or customers…"
-              className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 pl-9 pr-3 text-sm placeholder:text-slate-400 focus:border-emerald-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-600/20"
+              className="h-10 w-full rounded-[9px] border border-[#dfe6f0] bg-[#f8faff] pl-9 pr-3 text-sm text-[#0f172a] placeholder:text-[#a3adbd] transition-all focus:border-[#4380fa] focus:bg-white focus:outline-none focus:ring-4 focus:ring-[#4380fa]/10"
             />
           </form>
           <div className="ml-auto flex items-center gap-2">
@@ -300,14 +316,14 @@ export function AppShell({ children }: { children: ReactNode }) {
             <Link
               href="/sync"
               className={cn(
-                "flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold transition-colors",
+                "flex items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold transition-colors",
                 online
-                  ? "bg-emerald-50 text-emerald-700 hover:bg-emerald-100 ring-1 ring-emerald-600/20"
+                  ? "bg-white text-[#53617a] hover:bg-[#f8faff] ring-1 ring-[#e8edf5]"
                   : "bg-amber-50 text-amber-800 hover:bg-amber-100 ring-1 ring-amber-600/20"
               )}
               title={online ? "Central cloud synchronization active" : "Offline mode active — local queue ready"}
             >
-              <span className={cn("h-1.5 w-1.5 rounded-full", online ? "bg-emerald-500 animate-pulse" : "bg-amber-500")} />
+              <span className={cn("h-1.5 w-1.5 rounded-full", online ? "bg-[#24be9a] shadow-[0_0_0_4px_rgba(36,190,154,0.14)]" : "bg-amber-500")} />
               <span className="hidden sm:inline">{online ? "Esthy Sync: Online" : "Esthy Sync: Offline"}</span>
               <span className="sm:hidden">{online ? "Synced" : "Offline"}</span>
             </Link>
@@ -332,9 +348,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         <main className="relative mx-auto min-w-0 max-w-[1400px] overflow-x-clip px-4 pb-28 pt-5 sm:px-6 lg:pb-10" key={pathname.split("/")[1]}>
           <Breadcrumbs items={items} />
           <div className="ce-fade-in">{children}</div>
-          <footer className="mt-12 border-t border-slate-200 pt-5">
-            <Attribution />
-            <p className="mt-1 text-center text-[11px] text-slate-400">© {new Date().getFullYear()} Esthy-POS • Intelligent Retail Operating System</p>
+          <footer className="mt-12 flex flex-wrap items-center justify-between gap-2 border-t border-[#e8edf5] pt-5 text-[11px] text-[#8490a5]">
+            <span className="font-bold tracking-[0.1em] text-[#53617a]">ESTHY-POS OS</span>
+            <span className="italic text-[#929db0]">Created during internship at Hamplus Hub</span>
           </footer>
         </main>
       </div>
@@ -343,14 +359,14 @@ export function AppShell({ children }: { children: ReactNode }) {
       <FloatingAIAssistant />
 
       {/* Mobile bottom navigation */}
-      <nav aria-label="Quick navigation" className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] lg:hidden">
+      <nav aria-label="Quick navigation" className="fixed inset-x-0 bottom-0 z-30 border-t border-[#e8edf5] bg-white/95 backdrop-blur pb-[env(safe-area-inset-bottom)] lg:hidden">
         <ul className="mx-auto flex max-w-lg items-stretch justify-around">
           {primary.map((item) => {
             const Icon = ICONS[item.icon];
             const active = isActive(pathname, item.href);
             return (
               <li key={item.href} className="flex-1">
-                <Link href={item.href} aria-current={active ? "page" : undefined} className={cn("flex flex-col items-center gap-0.5 py-2 text-[11px] font-medium", active ? "text-emerald-700" : "text-slate-500")}>
+                <Link href={item.href} aria-current={active ? "page" : undefined} className={cn("flex flex-col items-center gap-0.5 py-2 text-[11px] font-medium", active ? "text-[#174fe1] font-semibold" : "text-[#64748b]")}>
                   <Icon className="h-5 w-5" aria-hidden />
                   {item.label.split(" ")[0]}
                 </Link>

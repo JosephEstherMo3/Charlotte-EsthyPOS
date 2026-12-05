@@ -122,21 +122,21 @@ export function FloatingAIAssistant() {
           <div className="fixed inset-y-0 right-0 flex max-w-full pl-10">
             <div className="w-screen max-w-md transform bg-white shadow-2xl transition-all flex flex-col">
               {/* Header */}
-              <div className="flex items-center justify-between border-b border-slate-200 bg-gradient-to-r from-navy-900 via-slate-900 to-indigo-950 px-5 py-4 text-white">
+              <div className="flex items-center justify-between border-b border-[#e8edf5] bg-[radial-gradient(ellipse_at_14%_45%,#16366d_0%,#111d41_50%,#0b1430_100%)] px-5 py-4 text-white">
                 <div className="flex items-center gap-2.5">
-                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-tr from-emerald-500 to-indigo-500 text-white shadow-sm ring-1 ring-white/20">
-                    <Sparkles className="h-5 w-5" />
+                  <div className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-[linear-gradient(105deg,#174fe1,#137be8)] text-white shadow-sm ring-1 ring-[#45d8ea]/30">
+                    <Sparkles className="h-5 w-5 text-[#38d1df]" />
                   </div>
                   <div>
                     <h2 className="text-sm font-bold tracking-tight">Esthy Intelligence</h2>
-                    <p className="text-[11px] text-blue-200/80">Retail AI Operating System</p>
+                    <p className="text-[11px] text-[#aab7d2]">Intelligent Retail System</p>
                   </div>
                 </div>
                 <div className="flex items-center gap-1">
                   <Link
                     href="/intelligence"
                     onClick={() => setIsOpen(false)}
-                    className="rounded-lg bg-white/10 px-2 py-1 text-xs font-semibold text-blue-100 hover:bg-white/20 transition-colors"
+                    className="rounded-[9px] bg-white/10 px-2.5 py-1 text-xs font-semibold text-[#e2eaf8] hover:bg-white/20 transition-colors"
                   >
                     Full Workspace
                   </Link>
@@ -144,7 +144,7 @@ export function FloatingAIAssistant() {
                     type="button"
                     onClick={() => setIsOpen(false)}
                     aria-label="Close assistant"
-                    className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10 hover:text-white"
+                    className="rounded-lg p-1.5 text-[#aab7d2] hover:bg-white/10 hover:text-white"
                   >
                     <X className="h-5 w-5" />
                   </button>
@@ -152,10 +152,10 @@ export function FloatingAIAssistant() {
               </div>
 
               {/* Context indicator */}
-              <div className="border-b border-slate-100 bg-slate-50 px-4 py-2 text-[11px] font-medium text-slate-500 flex items-center justify-between">
-                <span>Context: <strong className="text-slate-800 capitalize">{pathname.replace("/", "") || "dashboard"}</strong></span>
-                <span className="flex items-center gap-1 text-emerald-600">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              <div className="border-b border-[#e8edf5] bg-[#f8faff] px-4 py-2 text-[11px] font-medium text-[#64748b] flex items-center justify-between">
+                <span>Context: <strong className="text-[#0f172a] capitalize">{pathname.replace("/", "") || "dashboard"}</strong></span>
+                <span className="flex items-center gap-1.5 text-[#53617a]">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#24be9a] shadow-[0_0_0_3px_rgba(36,190,154,0.14)]" />
                   Verified Database Mode
                 </span>
               </div>

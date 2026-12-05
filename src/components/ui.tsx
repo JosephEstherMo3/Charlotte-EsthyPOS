@@ -22,13 +22,13 @@ export const cn = (...c: (string | false | null | undefined)[]) => c.filter(Bool
 // ───────────── Buttons ─────────────
 
 const variants = {
-  primary: "bg-[#0c4a9e] text-white hover:bg-[#093a7d] shadow-sm disabled:bg-slate-300 font-semibold active:scale-[0.98]",
+  primary: "bg-[linear-gradient(105deg,#174fe1,#137be8)] text-white shadow-[0_6px_16px_rgba(22,88,232,0.18)] hover:-translate-y-0.5 hover:shadow-[0_10px_20px_rgba(22,88,232,0.24)] hover:saturate-110 disabled:bg-slate-300 disabled:shadow-none disabled:hover:translate-y-0 font-semibold active:translate-y-0",
   accent: "bg-gradient-to-r from-amber-400 via-amber-500 to-amber-500 text-slate-950 hover:from-amber-500 hover:to-amber-600 shadow-md shadow-amber-500/20 disabled:opacity-50 font-bold active:scale-[0.98]",
-  secondary: "border border-slate-200/90 bg-white text-slate-800 hover:bg-slate-50 shadow-sm disabled:text-slate-400 font-semibold active:scale-[0.98]",
-  ghost: "text-slate-700 hover:bg-slate-100 disabled:text-slate-400 font-medium active:scale-[0.98]",
+  secondary: "border border-[#dfe6f0] bg-white text-[#27334b] hover:bg-[#f8faff] hover:border-[#c9d4e4] shadow-xs disabled:text-slate-400 font-semibold active:scale-[0.98]",
+  ghost: "text-[#53617a] hover:bg-[#eef3f9]/70 hover:text-[#0f172a] disabled:text-slate-400 font-medium active:scale-[0.98]",
   danger: "bg-red-600 text-white hover:bg-red-700 shadow-sm disabled:bg-red-300 font-semibold active:scale-[0.98]",
 } as const;
-const sizes = { sm: "h-8.5 px-3.5 text-xs rounded-xl", md: "h-10 px-4 text-sm rounded-xl", lg: "h-12 px-5 text-base rounded-xl" } as const;
+const sizes = { sm: "h-8.5 px-3.5 text-xs rounded-[9px]", md: "h-10 px-4 text-sm rounded-[9px]", lg: "h-12 px-5 text-base rounded-[9px]" } as const;
 
 export function Button({
   variant = "primary",
@@ -62,8 +62,8 @@ export function Button({
 
 export const inputCls = (invalid = false) =>
   cn(
-    "block w-full rounded-xl border bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-sm transition-all placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-500/20 disabled:bg-slate-50 disabled:text-slate-500",
-    invalid ? "border-red-400" : "border-slate-200/90",
+    "block w-full rounded-[9px] border bg-white px-3.5 py-2.5 text-sm text-[#0f172a] transition-all placeholder:text-[#a3adbd] focus:border-[#4380fa] focus:outline-none focus:ring-4 focus:ring-[#4380fa]/10 disabled:bg-[#f8faff] disabled:text-slate-500",
+    invalid ? "border-red-400 focus:border-red-500 focus:ring-red-500/10" : "border-[#dfe6f0] hover:border-[#c9d4e4]",
   );
 
 export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) {
@@ -174,15 +174,15 @@ export function Checkbox({ label, hint, ...props }: Omit<InputHTMLAttributes<HTM
 // ───────────── Layout primitives ─────────────
 
 export function Card({ className, children }: { className?: string; children: ReactNode }) {
-  return <div className={cn("rounded-2xl border border-slate-200 bg-white shadow-sm", className)}>{children}</div>;
+  return <div className={cn("rounded-[16px] border border-[#e8edf5] bg-white shadow-[0_12px_36px_rgba(28,53,96,0.04),0_2px_8px_rgba(28,53,96,0.025)]", className)}>{children}</div>;
 }
 
 export function CardHeader({ title, description, action }: { title: string; description?: string; action?: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
+    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#e8edf5] px-5 py-4">
       <div>
-        <h2 className="text-base font-semibold text-slate-900">{title}</h2>
-        {description && <p className="mt-0.5 text-sm text-slate-500">{description}</p>}
+        <h2 className="text-base font-semibold tracking-[-0.015em] text-[#0f172a]">{title}</h2>
+        {description && <p className="mt-0.5 text-sm text-[#64748b]">{description}</p>}
       </div>
       {action}
     </div>
@@ -262,15 +262,15 @@ export function PageHeader({ title, description, actions }: { title: string; des
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h1 className="text-2xl font-extrabold tracking-tight text-navy-950">{title}</h1>
-        {description && <p className="mt-1 text-sm text-slate-500">{description}</p>}
+        <h1 className="text-2xl font-bold tracking-[-0.03em] text-[#0f172a]">{title}</h1>
+        {description && <p className="mt-1 text-sm text-[#64748b]">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
   );
 }
 
-const statTones = { navy: "bg-navy-50 text-navy-700", emerald: "bg-emerald-50 text-emerald-700", amber: "bg-amber-50 text-amber-700", red: "bg-red-50 text-red-700" } as const;
+const statTones = { navy: "bg-[#eef4ff] text-[#174fe1]", emerald: "bg-[#ecfdf7] text-[#0d9488]", amber: "bg-amber-50 text-amber-700", red: "bg-red-50 text-red-700" } as const;
 export function StatCard({ label, value, hint, icon, tone = "navy" }: { label: string; value: ReactNode; hint?: ReactNode; icon?: ReactNode; tone?: keyof typeof statTones }) {
   return (
     <Card className="p-5">
@@ -288,7 +288,7 @@ export function StatCard({ label, value, hint, icon, tone = "navy" }: { label: s
 
 export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { id: T; label: string }[]; value: T; onChange: (v: T) => void }) {
   return (
-    <div role="tablist" className="mb-5 flex gap-1 overflow-x-auto border-b border-slate-200">
+    <div role="tablist" className="mb-5 flex gap-1 overflow-x-auto border-b border-[#e8edf5]">
       {tabs.map((t) => (
         <button
           key={t.id}
@@ -298,7 +298,7 @@ export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { id: 
           onClick={() => onChange(t.id)}
           className={cn(
             "-mb-px whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium transition-colors",
-            value === t.id ? "border-emerald-600 text-navy-900" : "border-transparent text-slate-500 hover:text-slate-800",
+            value === t.id ? "border-[#174fe1] font-semibold text-[#0f172a]" : "border-transparent text-[#64748b] hover:text-[#0f172a]",
           )}
         >
           {t.label}
@@ -365,7 +365,7 @@ export function Modal({
         if (e.target === ref.current) onClose();
       }}
       aria-label={title}
-      className={cn("m-auto w-[calc(100%-1.5rem)] rounded-2xl bg-white p-0 shadow-2xl", modalSizes[size])}
+      className={cn("m-auto w-[calc(100%-1.5rem)] rounded-[20px] border border-[#e8edf5] bg-white p-0 shadow-[0_24px_70px_rgba(28,53,96,0.16)]", modalSizes[size])}
     >
       {open && (
         <div className="ce-fade-in flex max-h-[90dvh] flex-col">

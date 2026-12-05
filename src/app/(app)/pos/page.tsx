@@ -49,6 +49,14 @@ import {
   type OfflinePaymentComponent,
   type PendingSaleRecord,
 } from "@/lib/offline/db";
+import {
+  enqueueSaleToHub,
+  getHubConfig,
+  HubRejectedError,
+  isHubConfigured,
+  pullCatalogFromHub,
+  pushCatalogToHub,
+} from "@/lib/offline/hub";
 import { syncPendingSales } from "@/lib/offline/sync";
 import type { BusinessInfo, SaleDetail } from "@/lib/receipt";
 
@@ -228,6 +236,10 @@ export default function PosPage() {
         userId: app.user.id,
         role: app.role,
       });
+      const hubCfg = getHubConfig(app.business.id);
+      if (isHubConfigured(hubCfg)) {
+        void pushCatalogToHub(hubCfg, { ...snap, allowNegativeStock: settings.allowNegativeStock }).catch(() => {});
+      }
       setOfflineSnap(snap);
     } catch {
       /* ignore background cache failure */
@@ -351,7 +363,20 @@ export default function PosPage() {
   }
 
   useEffect(() => {
-    if (!online) return;
+    if (!online) {
+      const hubCfg = getHubConfig(app.business.id);
+      if (isHubConfigured(hubCfg)) {
+        void pullCatalogFromHub(hubCfg, app.business.id)
+          .then((hubSnap) => {
+            if (hubSnap) {
+              setOfflineSnap(hubSnap);
+              void saveCatalogSnapshot(hubSnap);
+            }
+          })
+          .catch(() => {});
+      }
+      return;
+    }
     let cancelled = false;
     void (async () => {
       await refreshCatalogCache();
@@ -664,7 +689,7 @@ export default function PosPage() {
         timezone: settings.timezone,
         taxName: settings.taxName,
       };
-      await enqueueOfflineSale({
+      const offlineRecord: PendingSaleRecord = {
         id: idempotencyKey,
         businessId: app.business.id,
         cashierId: app.user.id,
@@ -674,7 +699,23 @@ export default function PosPage() {
         status: "pending",
         attempts: 0,
         lastError: null,
-      });
+      };
+      const hubCfg = getHubConfig(app.business.id);
+      let savedToHub = false;
+      if (isHubConfigured(hubCfg)) {
+        try {
+          await enqueueSaleToHub(hubCfg, offlineRecord);
+          savedToHub = true;
+        } catch (hubErr) {
+          if (hubErr instanceof HubRejectedError) {
+            throw hubErr;
+          }
+          /* Fall back to browser IndexedDB if LAN hub is unreachable */
+        }
+      }
+      if (!savedToHub) {
+        await enqueueOfflineSale(offlineRecord);
+      }
       await decrementOfflineStock(app.business.id, payload.items);
       await refreshOfflineState();
 

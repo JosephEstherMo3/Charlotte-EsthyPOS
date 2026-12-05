@@ -2,6 +2,7 @@
 
 import { ApiError, apiFetch } from "@/lib/client";
 import { listPendingSales, removePendingSale, updatePendingSale } from "@/lib/offline/db";
+import { getHubConfig, isHubConfigured, relayHubSalesToCloud } from "@/lib/offline/hub";
 
 export interface SyncResult {
   synced: number;
@@ -14,6 +15,7 @@ let activeSync: Promise<SyncResult> | null = null;
 /**
  * Synchronises all pending offline sales for a business sequentially.
  * Uses each sale's original idempotencyKey so retries never create duplicates.
+ * When Stage 2 LAN Hub is configured, also relays any pending hub sales to the cloud.
  */
 export function syncPendingSales(businessId: string): Promise<SyncResult> {
   if (activeSync) return activeSync;
@@ -50,6 +52,17 @@ export function syncPendingSales(businessId: string): Promise<SyncResult> {
             lastError: err.message || "Network unavailable",
           });
         }
+      }
+    }
+
+    const hubCfg = getHubConfig(businessId);
+    if (isHubConfigured(hubCfg)) {
+      try {
+        const hubRes = await relayHubSalesToCloud(hubCfg, businessId);
+        synced += hubRes.synced;
+        failed += hubRes.failed;
+      } catch {
+        /* LAN hub unreachable */
       }
     }
 

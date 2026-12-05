@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   ShoppingCart,
   HardDrive,
+  Server,
   Trash2,
 } from "lucide-react";
 import { useApp } from "@/components/app-context";
@@ -20,6 +21,8 @@ import {
   Button,
   Card,
   CardHeader,
+  Checkbox,
+  Input,
   PageHeader,
   StatCard,
   useToast,
@@ -33,6 +36,15 @@ import {
   type OfflineCatalogSnapshot,
   type PendingSaleRecord,
 } from "@/lib/offline/db";
+import {
+  checkHubHealth,
+  getHubConfig,
+  isHubConfigured,
+  pushCatalogToHub,
+  saveHubConfig,
+  type HubHealthResponse,
+  type LocalHubConfig,
+} from "@/lib/offline/hub";
 import { syncPendingSales } from "@/lib/offline/sync";
 
 export default function SyncMonitorPage() {
@@ -44,6 +56,9 @@ export default function SyncMonitorPage() {
   const [isSyncing, setIsSyncing] = useState(false);
   const [snap, setSnap] = useState<OfflineCatalogSnapshot | null>(null);
   const [queue, setQueue] = useState<PendingSaleRecord[]>([]);
+  const [hubCfg, setHubCfg] = useState<LocalHubConfig>(() => getHubConfig(business.id));
+  const [hubHealth, setHubHealth] = useState<HubHealthResponse | null>(null);
+  const [hubChecking, setHubChecking] = useState(false);
 
   const loadLocal = useCallback(async () => {
     try {
@@ -88,6 +103,9 @@ export default function SyncMonitorPage() {
       const syncRes = await syncPendingSales(business.id);
       const freshSnap = await apiFetch<OfflineCatalogSnapshot>("/api/sync/catalog");
       await saveCatalogSnapshot(freshSnap);
+      if (isHubConfigured(hubCfg)) {
+        void pushCatalogToHub(hubCfg, freshSnap).catch(() => {});
+      }
       await loadLocal();
       if (syncRes.failed > 0) {
         toast.error(`${syncRes.synced} synced, ${syncRes.failed} failed — see queue below.`);
@@ -227,7 +245,9 @@ export default function SyncMonitorPage() {
             <div className="space-y-2.5 text-xs text-slate-600">
               <div className="flex justify-between border-b border-slate-100 pb-2">
                 <span>Terminal Mode</span>
-                <strong className="text-slate-900">Stage 1 (Browser Offline)</strong>
+                <strong className="text-slate-900">
+                  {isHubConfigured(hubCfg) ? "Stage 2 (LAN Hub + Browser)" : "Stage 1 (Browser Offline)"}
+                </strong>
               </div>
               <div className="flex justify-between border-b border-slate-100 pb-2">
                 <span>Local Storage Engine</span>
@@ -243,6 +263,81 @@ export default function SyncMonitorPage() {
               </div>
             </div>
           </Card>
+
+          {can("settings.manage") && (
+            <Card className="p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Server className="h-4 w-4 text-[#174fe1]" />
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">Stage 2: Local In-Store Hub</h3>
+                </div>
+                {hubHealth && <Badge tone="emerald">Connected</Badge>}
+              </div>
+              <p className="text-xs text-slate-500 leading-relaxed">
+                Optional store-PC sync server (`npm run local-hub`) for sharing offline inventory and sales across LAN registers.
+              </p>
+              <div className="space-y-2">
+                <Input
+                  aria-label="Local Hub URL"
+                  value={hubCfg.url}
+                  onChange={(e) => setHubCfg((c) => ({ ...c, url: e.target.value }))}
+                  placeholder="http://192.168.1.50:4310"
+                />
+                <Input
+                  aria-label="Hub Pairing Token"
+                  type="password"
+                  value={hubCfg.token}
+                  onChange={(e) => setHubCfg((c) => ({ ...c, token: e.target.value }))}
+                  placeholder="Pairing token from hub console"
+                />
+                <Checkbox
+                  label="Enable Stage 2 LAN Hub"
+                  checked={hubCfg.enabled}
+                  onChange={(e) => setHubCfg((c) => ({ ...c, enabled: e.target.checked }))}
+                />
+              </div>
+              <div className="flex flex-wrap gap-2 pt-1">
+                <Button
+                  size="sm"
+                  onClick={async () => {
+                    const saved = saveHubConfig(business.id, hubCfg);
+                    setHubCfg(saved);
+                    if (!saved.enabled || !saved.url || !saved.token) {
+                      setHubHealth(null);
+                      toast.success("Hub settings saved");
+                      return;
+                    }
+                    setHubChecking(true);
+                    try {
+                      const h = await checkHubHealth(saved, business.id);
+                      setHubHealth(h);
+                      if (snap) await pushCatalogToHub(saved, snap);
+                      toast.success("Connected to Local In-Store Hub");
+                    } catch (e) {
+                      setHubHealth(null);
+                      toast.error((e as Error).message || "Could not reach Local Hub");
+                    } finally {
+                      setHubChecking(false);
+                    }
+                  }}
+                  loading={hubChecking}
+                >
+                  Save &amp; Test Hub
+                </Button>
+              </div>
+              {hubHealth?.stats && (
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-[11px] text-slate-600 space-y-1">
+                  <div className="flex justify-between"><span>Hub Catalog</span><strong>{hubHealth.stats.productCount} products</strong></div>
+                  <div className="flex justify-between"><span>Hub Pending</span><strong>{hubHealth.stats.pendingCount}</strong></div>
+                  <div className="flex justify-between"><span>Hub Failed</span><strong className={hubHealth.stats.failedCount > 0 ? "text-red-600" : ""}>{hubHealth.stats.failedCount}</strong></div>
+                  <div className="flex justify-between"><span>Hub Synced</span><strong>{hubHealth.stats.syncedCount}</strong></div>
+                  {hubHealth.latencyMs !== undefined && (
+                    <div className="flex justify-between"><span>LAN Response</span><strong>{hubHealth.latencyMs} ms</strong></div>
+                  )}
+                </div>
+              )}
+            </Card>
+          )}
 
           <Card className="p-4 bg-gradient-to-br from-slate-900 to-navy-950 text-white">
             <div className="flex items-center gap-2 mb-2">

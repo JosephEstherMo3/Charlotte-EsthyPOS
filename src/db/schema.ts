@@ -179,6 +179,7 @@ export const businessSettings = pgTable("business_settings", {
   receiptWidth: text("receipt_width").notNull().default("80mm"),
   defaultLowStockThreshold: integer("default_low_stock_threshold").notNull().default(5),
   allowNegativeStock: boolean("allow_negative_stock").notNull().default(false),
+  posLockTimeoutMinutes: integer("pos_lock_timeout_minutes").notNull().default(5),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -194,11 +195,37 @@ export const memberships = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     role: roleEnum("role").notNull(),
     status: membershipStatusEnum("status").notNull().default("active"),
+    pinHash: text("pin_hash"),
+    pinUpdatedAt: timestamp("pin_updated_at", { withTimezone: true }),
+    pinFailedAttempts: integer("pin_failed_attempts").notNull().default(0),
+    pinLockedUntil: timestamp("pin_locked_until", { withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [
     uniqueIndex("memberships_business_user_uq").on(t.businessId, t.userId),
     index("memberships_user_idx").on(t.userId),
+  ],
+);
+
+export const offlineTerminalEnrollments = pgTable(
+  "offline_terminal_enrollments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    businessId: uuid("business_id")
+      .notNull()
+      .references(() => businesses.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    terminalId: text("terminal_id").notNull(),
+    offlineVerifier: text("offline_verifier").notNull(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    lastSyncedAt: timestamp("last_synced_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("offline_terminal_enrollments_biz_user_term_uq").on(t.businessId, t.userId, t.terminalId),
+    index("offline_terminal_enrollments_biz_term_idx").on(t.businessId, t.terminalId),
   ],
 );
 

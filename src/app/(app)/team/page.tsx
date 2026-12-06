@@ -36,6 +36,7 @@ interface Member {
   email: string;
   role: Role;
   status: "active" | "disabled";
+  hasPin?: boolean;
   isActivated: boolean;
   createdAt: string;
   isYou: boolean;
@@ -593,7 +594,7 @@ function EditMember({
 export default function TeamPage() {
   const app = useApp();
   const { data, error, reload } = useApi<{ members: Member[] }>("/api/team");
-  const [localMembers, setLocalMembers] = useState<Member[] | null>(null);
+  const [deletedIds, setDeletedIds] = useState<string[]>([]);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Member | null>(null);
   const [resendingId, setResendingId] = useState<string | null>(null);
@@ -606,15 +607,14 @@ export default function TeamPage() {
   const [copied, setCopied] = useState(false);
   const [deletingMember, setDeletingMember] = useState<Member | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [pinMember, setPinMember] = useState<Member | null>(null);
+  const [pinVal, setPinVal] = useState("");
+  const [pinConfirm, setPinConfirm] = useState("");
+  const [pinBusy, setPinBusy] = useState(false);
+  const [pinErr, setPinErr] = useState("");
   const toast = useToast();
 
-  useEffect(() => {
-    if (data?.members) {
-      setLocalMembers(data.members);
-    }
-  }, [data?.members]);
-
-  const members = localMembers ?? data?.members ?? [];
+  const members = (data?.members ?? []).filter((m) => !deletedIds.includes(m.id));
 
   const isOwner = app.role === "owner";
   const allowedRoles: Role[] = isOwner ? ["owner", "manager", "cashier"] : ["cashier"];
@@ -626,7 +626,7 @@ export default function TeamPage() {
     setIsDeleting(true);
     try {
       await apiFetch(`/api/team/${target.id}`, { method: "DELETE" });
-      setLocalMembers((prev) => (prev ? prev.filter((m) => m.id !== target.id) : []));
+      setDeletedIds((prev) => [...prev, target.id]);
       toast.success(`${target.fullName} was deleted from the team.`);
       setDeletingMember(null);
       reload();
@@ -731,6 +731,8 @@ export default function TeamPage() {
 
                 {!m.isActivated && <Badge tone="gold">Pending Activation</Badge>}
 
+                {m.hasPin ? <Badge tone="emerald">PIN Set</Badge> : <Badge tone="slate">No PIN</Badge>}
+
                 {m.status === "disabled" && <Badge tone="red">Disabled</Badge>}
 
                 {canManage(m) && !m.isActivated && !m.isYou && (
@@ -743,6 +745,23 @@ export default function TeamPage() {
                   >
                     <Mail className="h-3.5 w-3.5 text-blue-600" />
                     <span className="hidden sm:inline">Resend invite</span>
+                  </Button>
+                )}
+
+                {canManage(m) && m.status === "active" && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      setPinMember(m);
+                      setPinVal("");
+                      setPinConfirm("");
+                      setPinErr("");
+                    }}
+                    aria-label={`Set POS PIN for ${m.fullName}`}
+                  >
+                    <KeyRound className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">{m.hasPin ? "Reset PIN" : "Set PIN"}</span>
                   </Button>
                 )}
 
@@ -844,7 +863,7 @@ export default function TeamPage() {
           onClose={() => setEditing(null)}
           onSaved={reload}
           onDeleted={(id) => {
-            setLocalMembers((prev) => (prev ? prev.filter((m) => m.id !== id) : []));
+            setDeletedIds((prev) => [...prev, id]);
           }}
         />
       )}
@@ -903,6 +922,91 @@ export default function TeamPage() {
           onConfirm={handleDeleteMember}
           onClose={() => !isDeleting && setDeletingMember(null)}
         />
+      )}
+
+      {pinMember && (
+        <Modal
+          open
+          onClose={() => !pinBusy && setPinMember(null)}
+          title={pinMember.hasPin ? `Reset POS PIN — ${pinMember.fullName}` : `Set POS PIN — ${pinMember.fullName}`}
+          description="Assign a 4–8 digit POS terminal PIN. Assigning a new PIN revokes previous offline terminal enrollments for this user."
+          size="sm"
+          footer={
+            <div className="flex w-full items-center justify-between gap-2">
+              {pinMember.hasPin ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={pinBusy}
+                  className="text-red-600 hover:bg-red-50"
+                  onClick={async () => {
+                    setPinBusy(true);
+                    setPinErr("");
+                    try {
+                      await apiFetch(`/api/team/${pinMember.id}/pin`, { method: "DELETE" });
+                      toast.success(`POS PIN revoked for ${pinMember.fullName}`);
+                      setPinMember(null);
+                      reload();
+                    } catch (e: any) {
+                      setPinErr(e.message || "Failed to revoke PIN");
+                    } finally {
+                      setPinBusy(false);
+                    }
+                  }}
+                >
+                  Revoke PIN
+                </Button>
+              ) : <span />}
+              <div className="flex gap-2">
+                <Button variant="secondary" onClick={() => setPinMember(null)} disabled={pinBusy}>Cancel</Button>
+                <Button
+                  loading={pinBusy}
+                  disabled={!/^\d{4,8}$/.test(pinVal) || pinVal !== pinConfirm}
+                  onClick={async () => {
+                    setPinBusy(true);
+                    setPinErr("");
+                    try {
+                      await apiFetch(`/api/team/${pinMember.id}/pin`, {
+                        method: "POST",
+                        body: { pin: pinVal, confirmPin: pinConfirm },
+                      });
+                      toast.success(`POS PIN saved for ${pinMember.fullName}`);
+                      setPinMember(null);
+                      reload();
+                    } catch (e: any) {
+                      setPinErr(e.message || "Failed to assign PIN");
+                    } finally {
+                      setPinBusy(false);
+                    }
+                  }}
+                >
+                  Save PIN
+                </Button>
+              </div>
+            </div>
+          }
+        >
+          <div className="space-y-3">
+            {pinErr && <Alert tone="error">{pinErr}</Alert>}
+            <TextField
+              label="New PIN (4–8 digits)"
+              type="password"
+              inputMode="numeric"
+              maxLength={8}
+              value={pinVal}
+              onChange={(e) => setPinVal(e.target.value.replace(/\D/g, "").slice(0, 8))}
+            />
+            <TextField
+              label="Confirm PIN"
+              type="password"
+              inputMode="numeric"
+              maxLength={8}
+              value={pinConfirm}
+              onChange={(e) => setPinConfirm(e.target.value.replace(/\D/g, "").slice(0, 8))}
+              error={pinConfirm && pinConfirm !== pinVal ? "PINs do not match" : undefined}
+            />
+          </div>
+        </Modal>
       )}
     </div>
   );

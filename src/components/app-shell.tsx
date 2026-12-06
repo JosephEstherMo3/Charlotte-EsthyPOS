@@ -10,6 +10,7 @@ import {
   Bell,
   ChevronRight,
   LayoutDashboard,
+  Lock,
   LogOut,
   Menu,
   MoreHorizontal,
@@ -27,6 +28,7 @@ import {
 } from "lucide-react";
 import { Attribution, BrandLogo, BrandSidebarLogo } from "@/components/brand";
 import { useApp } from "@/components/app-context";
+import { PosLockOverlay, useTerminalLock } from "@/components/pos-lock-overlay";
 import { cn } from "@/components/ui";
 import { apiFetch, useApi, useOnline } from "@/lib/client";
 import { clearEmbeddedSession } from "@/lib/embedded-session";
@@ -257,6 +259,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [drawer, setDrawer] = useState(false);
   const [q, setQ] = useState("");
   const closeBtn = useRef<HTMLButtonElement>(null);
+  const termLock = useTerminalLock();
 
   useEffect(() => {
     if (!drawer) return;
@@ -328,6 +331,16 @@ export function AppShell({ children }: { children: ReactNode }) {
               <span className="sm:hidden">{online ? "Synced" : "Offline"}</span>
             </Link>
 
+            <button
+              type="button"
+              onClick={() => void termLock.lockNow("manual")}
+              title={`Lock POS terminal (Auto-locks after ${termLock.timeoutMinutes > 0 ? `${termLock.timeoutMinutes} min` : "manual only"})`}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#dfe6f0] bg-white px-3 py-1.5 text-xs font-semibold text-[#1e293b] shadow-2xs transition hover:border-amber-400 hover:bg-amber-50 hover:text-amber-900"
+            >
+              <Lock className="h-3.5 w-3.5 text-amber-600" aria-hidden />
+              <span className="hidden sm:inline">Lock POS</span>
+            </button>
+
             <Notifications />
             <UserMenu />
           </div>
@@ -345,7 +358,14 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         )}
 
-        <main className="relative mx-auto min-w-0 max-w-[1400px] overflow-x-clip px-4 pb-28 pt-5 sm:px-6 lg:pb-10" key={pathname.split("/")[1]}>
+        <main
+          aria-hidden={termLock.locked || undefined}
+          className={cn(
+            "relative mx-auto min-w-0 max-w-[1400px] overflow-x-clip px-4 pb-28 pt-5 sm:px-6 lg:pb-10",
+            termLock.locked && "pointer-events-none select-none blur-sm",
+          )}
+          key={pathname.split("/")[1]}
+        >
           <Breadcrumbs items={items} />
           <div className="ce-fade-in">{children}</div>
           <footer className="mt-12 flex flex-wrap items-center justify-between gap-2 border-t border-[#e8edf5] pt-5 text-[11px] text-[#8490a5]">
@@ -357,6 +377,17 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       {/* Floating AI Assistant Drawer */}
       <FloatingAIAssistant />
+
+      {/* Terminal Lock Screen Overlay */}
+      <PosLockOverlay
+        locked={termLock.locked}
+        lockedReason={termLock.lockedReason}
+        activeCashier={termLock.activeCashier}
+        teamList={termLock.teamList}
+        offlineEnrollments={termLock.offlineEnrollments}
+        pendingCount={termLock.pendingCount}
+        onUnlocked={termLock.markUnlocked}
+      />
 
       {/* Mobile bottom navigation */}
       <nav aria-label="Quick navigation" className="fixed inset-x-0 bottom-0 z-30 border-t border-[#e8edf5] bg-white/95 backdrop-blur pb-[env(safe-area-inset-bottom)] lg:hidden">

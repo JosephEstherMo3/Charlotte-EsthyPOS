@@ -27,6 +27,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       taxInclusive: s.taxInclusive,
       defaultLowStockThreshold: s.defaultLowStockThreshold,
       allowNegativeStock: s.allowNegativeStock,
+      posLockTimeoutMinutes: s.posLockTimeoutMinutes,
       receiptWidth: s.receiptWidth,
       receiptBusinessName: s.receiptBusinessName,
     },

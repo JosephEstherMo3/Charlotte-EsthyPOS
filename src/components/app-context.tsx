@@ -13,6 +13,7 @@ export interface AppSettings {
   taxInclusive: boolean;
   defaultLowStockThreshold: number;
   allowNegativeStock: boolean;
+  posLockTimeoutMinutes: number;
   receiptWidth: string;
   receiptBusinessName: string;
 }

@@ -39,6 +39,7 @@ const schema = z.object({
   receiptWidth: z.enum(["58mm", "80mm", "a4"]).optional(),
   defaultLowStockThreshold: z.number().int().min(0).max(1_000_000).optional(),
   allowNegativeStock: z.boolean().optional(),
+  posLockTimeoutMinutes: z.number().int().min(0).max(120).optional(),
 });
 
 export const PATCH = route({ permission: "settings.manage" }, async ({ req, auth }) => {

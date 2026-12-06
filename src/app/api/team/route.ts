@@ -19,6 +19,7 @@ export const GET = route({ permission: "team.view" }, async ({ auth }) => {
       phone: users.phone,
       role: memberships.role,
       status: memberships.status,
+      pinHash: memberships.pinHash,
       emailVerifiedAt: users.emailVerifiedAt,
       createdAt: memberships.createdAt,
     })
@@ -29,8 +30,9 @@ export const GET = route({ permission: "team.view" }, async ({ auth }) => {
 
   return Response.json(
     {
-      members: rows.map((m) => ({
+      members: rows.map(({ pinHash, ...m }) => ({
         ...m,
+        hasPin: Boolean(pinHash),
         isActivated: Boolean(m.emailVerifiedAt),
         createdAt: m.createdAt.toISOString(),
         isYou: m.userId === auth.user.id,

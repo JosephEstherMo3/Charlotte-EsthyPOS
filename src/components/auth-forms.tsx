@@ -258,7 +258,7 @@ function LoginForm() {
           href="/forgot-password"
           className="text-xs font-semibold text-[#245bd2] hover:underline"
         >
-          Forgot password? <span className="ml-0.5">&nearr;</span>
+          Forgot password? <span className="ml-0.5">↗</span>
         </Link>
       </div>
 
